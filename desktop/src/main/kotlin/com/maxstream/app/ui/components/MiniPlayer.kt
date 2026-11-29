@@ -49,8 +49,13 @@ import kotlinx.coroutines.delay
 /**
  * In-app mini-player. Playback keeps running in the shared libmpv session while
  * the user browses; expanding pushes the full player again without restarting.
- * The video frame is an ordinary Compose layer, so the mini-player can show a
- * live preview and sit above the rest of the shell.
+ *
+ * Layout: a 16:9 video preview on the left (large enough to actually watch),
+ * title/subtitle/progress column in the middle, and three control buttons on
+ * the right.
+ *
+ * The poster image is used only as a loading placeholder — it is hidden the
+ * moment the first real video frame arrives so it never obscures the video.
  */
 @Composable
 fun MiniPlayer(
@@ -61,6 +66,8 @@ fun MiniPlayer(
     val controller = PlaybackSession.controller
     var playing by remember { mutableStateOf(runCatching { controller.isPlaying }.getOrDefault(true)) }
     var fraction by remember { mutableFloatStateOf(0f) }
+    // True once libmpv delivers the first decoded frame — poster is hidden then.
+    var hasVideoFrame by remember { mutableStateOf(controller.videoFrame != null) }
 
     LaunchedEffect(current) {
         while (true) {
@@ -68,7 +75,11 @@ fun MiniPlayer(
             val length = runCatching { controller.length() }.getOrDefault(0L)
             val position = runCatching { controller.time() }.getOrDefault(0L)
             fraction = if (length > 0L) (position.toFloat() / length).coerceIn(0f, 1f) else 0f
-            delay(700)
+            // Check for the first real frame arriving.
+            if (!hasVideoFrame && controller.videoFrame != null) {
+                hasVideoFrame = true
+            }
+            delay(200)
         }
     }
 
@@ -84,9 +95,11 @@ fun MiniPlayer(
     }
     val poster = AppConfig.posterUrl(current.request.posterPath)
 
+    // ── Overall card ─────────────────────────────────────────────────────────
+    // Width: 640 dp — wide enough that the 16:9 preview is comfortably readable.
     Surface(
         modifier = modifier
-            .width(430.dp)
+            .width(640.dp)
             .appClickable(cornerRadius = 16.dp) { onExpand(current.request) },
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -98,34 +111,53 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(10.dp),
             ) {
+                // ── Video preview ─────────────────────────────────────────────
+                // 200×113 dp gives a proper 16:9 thumbnail you can actually
+                // read — roughly the size of a business card held at arm's length.
                 Box(
                     Modifier
-                        .width(112.dp)
-                        .height(63.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .width(200.dp)
+                        .height(113.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF23252C)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (poster != null) {
-                        AsyncImage(
-                            model = poster,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(
-                            if (current.local) Icons.Default.Download else Icons.Default.PlayArrow,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp),
-                        )
+                    // Poster shown only while no video frame has arrived yet.
+                    // Once hasVideoFrame is true the poster is removed from
+                    // composition entirely so it cannot bleed through the
+                    // transparent PlayerSurface layer.
+                    if (!hasVideoFrame) {
+                        if (poster != null) {
+                            AsyncImage(
+                                model = poster,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                if (current.local) Icons.Default.Download else Icons.Default.PlayArrow,
+                                null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
                     }
-                    // Live preview; transparent until the first frame arrives so
-                    // the poster remains the fallback while buffering.
-                    PlayerSurface(Modifier.fillMaxSize(), background = Color.Transparent)
+
+                    // Live video frame. Rendered on top of whatever fallback is
+                    // showing. Background is transparent so the poster/icon shows
+                    // through before the first frame, then the real video fills
+                    // the box and hasVideoFrame flips to true on the next poll,
+                    // removing the poster from composition cleanly.
+                    PlayerSurface(
+                        modifier = Modifier.fillMaxSize(),
+                        background = Color.Transparent,
+                    )
                 }
-                Spacer(Modifier.width(11.dp))
+
+                Spacer(Modifier.width(12.dp))
+
+                // ── Title / subtitle / progress ───────────────────────────────
                 Column(Modifier.weight(1f)) {
                     Text(
                         current.request.title,
@@ -133,27 +165,35 @@ fun MiniPlayer(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         subtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = { fraction },
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)),
                     )
                 }
+
                 Spacer(Modifier.width(4.dp))
+
+                // ── Controls ──────────────────────────────────────────────────
                 IconButton(onClick = { controller.togglePlayPause() }) {
                     Icon(
                         if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (playing) "Pause" else "Play",
                         tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
                 IconButton(onClick = { onExpand(current.request) }) {

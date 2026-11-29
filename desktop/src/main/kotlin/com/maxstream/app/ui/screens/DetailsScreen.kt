@@ -68,6 +68,7 @@ import com.maxstream.app.data.model.PlayRequest
 import com.maxstream.app.data.repository.MediaRepository
 import com.maxstream.app.download.DownloadPickerDialog
 import com.maxstream.app.ui.components.ErrorState
+import com.maxstream.app.ui.components.TrailerDialog
 import com.maxstream.app.ui.components.SkeletonBox
 import com.maxstream.app.ui.components.appClickable
 import com.maxstream.app.ui.components.appFocusRing
@@ -121,6 +122,7 @@ fun DetailsScreen(
     }
     var seasonNumber by remember { mutableIntStateOf(1) }
     var downloadRequest by remember { mutableStateOf<PlayRequest?>(null) }
+    var trailerToShow by remember { mutableStateOf<com.maxstream.app.data.model.Trailer?>(null) }
     // `details` must be a key: on first render it's still null, and without
     // it in the keys the episodes block never re-ran after details loaded.
     var episodesLoading by remember { mutableStateOf(false) }
@@ -323,7 +325,7 @@ fun DetailsScreen(
                 }
 
                 current.trailers.firstOrNull()?.let { trailer ->
-                    OutlinedButton(onClick = { openBrowser(trailer.watchUrl) }) {
+                    OutlinedButton(onClick = { trailerToShow = trailer }) {
                         Icon(Icons.Default.Tv, null)
                         Spacer(Modifier.width(5.dp))
                         Text("Trailer")
@@ -707,6 +709,13 @@ fun DetailsScreen(
                 null
             },
             onDismiss = { downloadRequest = null },
+        )
+    }
+
+    trailerToShow?.let { trailer ->
+        TrailerDialog(
+            trailer = trailer,
+            onDismiss = { trailerToShow = null },
         )
     }
 }

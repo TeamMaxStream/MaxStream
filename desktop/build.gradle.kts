@@ -361,10 +361,25 @@ compose.desktop {
             description = "MaxStream for Windows — desktop catalog & playback client"
             vendor = "MaxStream"
             // Compose only auto-detects JDK modules from *dependencies*; our own
-            // PlayerScreen uses java.net.http.HttpClient (subtitle fetch), which
-            // would otherwise be missing from the jlink image and throw
-            // NoClassDefFoundError on Play. Add it explicitly.
-            modules("java.net.http")
+            // code uses modules that jlink strips from the runtime image unless
+            // listed here. Missing entries produce "failed to run JVM" / module
+            // resolution errors at startup on the installed build.
+            //   java.net.http  — HttpClient used by PlayerScreen (subtitle fetch)
+            //   java.naming    — JNDI/DNS used transitively by OkHttp
+            //   java.security.jgss — Kerberos/GSSAPI pulled in by some JDK builds
+            //   jdk.crypto.ec  — TLS ECDHE suites (required for HTTPS to TMDB/Firebase)
+            //   jdk.crypto.cryptoki — PKCS#11 provider; avoids missing-provider warnings
+            //   jdk.security.auth  — JAAS; pulled in by java.naming on some JDKs
+            //   java.management    — MBeans; JNA uses it for process info at runtime
+            modules(
+                "java.net.http",
+                "java.naming",
+                "java.security.jgss",
+                "java.management",
+                "jdk.crypto.ec",
+                "jdk.crypto.cryptoki",
+                "jdk.security.auth",
+            )
             windows {
                 // Start Menu + Desktop/launch shortcuts so the app is easy to find.
                 menu = true

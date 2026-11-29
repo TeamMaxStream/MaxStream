@@ -56,6 +56,10 @@ object DownloadManager {
         }
         if (!first) return
         runCatching { Files.createDirectories(DownloadStore.baseDir) }
+        // One-time migration: move downloads from the old ~/.maxstream/downloads
+        // path (used before 1.9) into the OS app-data directory so they are no
+        // longer visible as plain files in the user's home folder.
+        migrateLegacyDownloads()
         val loaded = DownloadStore.readIndex().map { item ->
             when {
                 item.status == DownloadStatus.COMPLETED && !DownloadStore.exists(item) ->
@@ -314,6 +318,65 @@ object DownloadManager {
             "$prefix-S${request.season}-E${request.episode}"
         } else {
             "$prefix-movie"
+        }
+    }
+
+    /**
+     * Silently moves downloads from the old ~/.maxstream/downloads path to the
+     * new OS app-data directory (introduced in 1.9). Runs once per install;
+     * safe to call repeatedly because it checks for the legacy directory first.
+     */
+    private fun migrateLegacyDownloads() {
+        val legacy = DownloadStore.legacyDir
+        if (!Files.exists(legacy)) return
+        val target = DownloadStore.baseDir
+        if (legacy == target) return
+        runCatching {
+            Files.createDirectories(target)
+            // Move the index first so a crash mid-migration can be resumed.
+            val legacyIndex = legacy.resolve("index.json")
+            val targetIndex = target.resolve("index.json")
+            if (Files.exists(legacyIndex) && !Files.exists(targetIndex)) {
+                // Rewrite localPath entries to point at the new base directory.
+                val oldText = Files.readString(legacyIndex)
+                val newText = oldText
+                    .replace(legacy.toString().replace("\\", "\\\\"), target.toString().replace("\\", "\\\\"))
+                    .replace(legacy.toString().replace("\\", "/"), target.toString().replace("\\", "/"))
+                Files.writeString(targetIndex, newText)
+            }
+            // Move each per-download subdirectory over.
+            if (Files.exists(legacy)) {
+                Files.newDirectoryStream(legacy).use { stream ->
+                    for (entry in stream) {
+                        if (entry.fileName.toString() == "index.json") continue
+                        val dest = target.resolve(entry.fileName)
+                        if (!Files.exists(dest)) {
+                            runCatching {
+                                Files.move(entry, dest, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                            }.recoverCatching {
+                                // ATOMIC_MOVE can fail across volumes; fall back to copy + delete.
+                                copyTree(entry, dest)
+                                entry.toFile().deleteRecursively()
+                            }
+                        }
+                    }
+                }
+            }
+            // Remove the now-empty legacy root.
+            runCatching { Files.deleteIfExists(legacy) }
+            System.out.println("DownloadManager: migrated legacy downloads $legacy → $target")
+        }.onFailure { e ->
+            System.err.println("DownloadManager: legacy migration failed (downloads still at $legacy): $e")
+        }
+    }
+
+    private fun copyTree(src: java.nio.file.Path, dst: java.nio.file.Path) {
+        Files.walk(src).use { stream ->
+            stream.forEach { s ->
+                val d = dst.resolve(src.relativize(s))
+                if (Files.isDirectory(s)) Files.createDirectories(d)
+                else Files.copy(s, d, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 }

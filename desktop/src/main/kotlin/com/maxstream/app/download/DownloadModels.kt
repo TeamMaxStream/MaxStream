@@ -85,8 +85,48 @@ private fun formatBytes(bytes: Long): String {
 /** On-disk layout for downloads and its crash-safe JSON index. */
 object DownloadStore {
 
+    /**
+     * App-private download root — stored inside the OS app-data directory so
+     * it is NOT directly visible in Explorer / Finder (matches the mobile
+     * app's behaviour where downloads live in Android app-specific storage).
+     *
+     * Resolution order:
+     *  1. Windows  → %LOCALAPPDATA%\MaxStream\downloads
+     *  2. macOS    → ~/Library/Application Support/MaxStream/downloads
+     *  3. Linux    → $XDG_DATA_HOME/MaxStream/downloads  (falls back to ~/.local/share)
+     *
+     * The legacy path (~/.maxstream/downloads) is migrated on first restore()
+     * so existing downloads are not lost after updating.
+     */
     @Volatile
-    var baseDir: Path = Paths.get(System.getProperty("user.home"), ".maxstream", "downloads")
+    var baseDir: Path = resolveAppDataDir()
+
+    private fun resolveAppDataDir(): Path {
+        val os = System.getProperty("os.name", "").lowercase()
+        val base: Path = when {
+            os.contains("win") -> {
+                val localAppData = System.getenv("LOCALAPPDATA")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: System.getProperty("user.home")
+                Paths.get(localAppData, "MaxStream")
+            }
+            os.contains("mac") -> {
+                val home = System.getProperty("user.home")
+                Paths.get(home, "Library", "Application Support", "MaxStream")
+            }
+            else -> {
+                // Linux / BSD: respect XDG_DATA_HOME
+                val xdg = System.getenv("XDG_DATA_HOME")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "${System.getProperty("user.home")}/.local/share"
+                Paths.get(xdg, "MaxStream")
+            }
+        }
+        return base.resolve("downloads")
+    }
+
+    /** Old path used before 1.9. Migrated transparently on first restore(). */
+    val legacyDir: Path = Paths.get(System.getProperty("user.home"), ".maxstream", "downloads")
 
     fun indexFile(): Path = baseDir.resolve("index.json")
     fun directory(id: String): Path = baseDir.resolve(id)
