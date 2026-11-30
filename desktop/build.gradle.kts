@@ -390,40 +390,25 @@ compose.desktop {
             packageVersion = "1.8.0"
             description = "MaxStream for Windows — desktop catalog & playback client"
             vendor = "MaxStream"
-            // Compose only auto-detects JDK modules from *dependencies*; our own
-            // code uses modules that jlink strips from the runtime image unless
-            // listed here. Missing entries produce "failed to run JVM" / module
-            // resolution errors at startup on the installed build.
-            //   java.net.http  — HttpClient used by PlayerScreen (subtitle fetch)
-            //   java.naming    — JNDI/DNS used transitively by OkHttp
-            //   java.security.jgss — Kerberos/GSSAPI pulled in by some JDK builds
-            //   jdk.crypto.ec  — TLS ECDHE suites (required for HTTPS to TMDB/Firebase)
-            //   jdk.crypto.cryptoki — PKCS#11 provider; avoids missing-provider warnings
-            //   jdk.security.auth  — JAAS; pulled in by java.naming on some JDKs
-            //   java.management    — MBeans; JNA uses it for process info at runtime
-            //   jdk.naming.dns     — JNDI DNS provider (jdeps cannot see it)
-            //   java.base / java.desktop — Compose windowing + AWT/Swing
-            //   java.logging       — OkHttp/Coil logging (loaded via reflection)
-            //   jdk.unsupported    — sun.misc.Unsafe, used by JNA and Skiko
-            //   jdk.charsets       — non-UTF-8 pages decoded by the extractor
-            //   jdk.zipfs          — jar/zip filesystems used by the resources
-            modules(
-                "java.base",
-                "java.desktop",
-                "java.logging",
-                "java.xml",
-                "java.net.http",
-                "java.naming",
-                "java.security.jgss",
-                "java.management",
-                "jdk.unsupported",
-                "jdk.crypto.ec",
-                "jdk.crypto.cryptoki",
-                "jdk.security.auth",
-                "jdk.naming.dns",
-                "jdk.charsets",
-                "jdk.zipfs",
-            )
+            // Ship the whole JDK module set instead of a hand-maintained list.
+            // Compose only auto-detects modules from *dependencies*, so a module
+            // our own code (or a library) resolves by name at runtime is stripped
+            // by jlink and the installed app dies before main with the jpackage
+            // launcher dialog "Failed to launch JVM". The classic trap is
+            // jdk.accessibility: when Java Access Bridge is enabled
+            // (%USERPROFILE%\.accessibility.properties, created by a screen
+            // reader or the Ease of Access settings), AWT loads
+            // com.sun.java.accessibility.AccessBridge at toolkit init and throws
+            // AWTError on a runtime that lacks the module — so the app works on
+            // most machines and never starts on some, with no log anywhere.
+            //
+            // java.net.http (PlayerScreen subtitle fetch), java.naming +
+            // jdk.naming.dns (OkHttp/JNDI), jdk.crypto.ec (TLS ECDHE), jdk.zipfs,
+            // jdk.charsets and jdk.unsupported (JNA/sun.misc.Unsafe) are all in
+            // the full set too, so this also replaces the curated list below it.
+            // The runtime image and installers get bigger; an app that starts on
+            // every Windows machine is worth that trade.
+            includeAllModules = true
             windows {
                 // Installer-only versions: a newer build number on every build,
                 // so a rebuild with an unchanged app version replaces the
