@@ -87,6 +87,7 @@ class StreamExtractor(private val context: Context) {
         private const val MAX_STREAM_API_HOST = "maxstream-api.maxstream123.workers.dev"
         /** Raw NetMirror renditions only answer behind MovieBox's Referer. */
         private const val MOVIEBOX_REFERER = "https://moviebox.ph/"
+        private val MUTE_ALL_MEDIA_JS = "document.querySelectorAll('audio, video').forEach(e => e.muted = true);"
         private val NET_MIRROR_LANGUAGE_CODES = mapOf(
             "arabic" to "ar", "bengali" to "bn", "chinese" to "zh", "dutch" to "nl",
             "english" to "en", "filipino" to "fil", "french" to "fr", "german" to "de",
@@ -325,6 +326,7 @@ class StreamExtractor(private val context: Context) {
             GenericIframeExtractor(),
             WorkerExtractor(),
             GenericMediaExtractor(),
+            VidSparkExtractor(),
         )
     }
 
@@ -832,6 +834,146 @@ class StreamExtractor(private val context: Context) {
                 }
             }
             throw IllegalStateException("Vidflix: all servers failed for $tmdbId")
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private inner class VidSparkExtractor : HostExtractor {
+        override val name = "VidSpark"
+        override val usesWebView = true
+
+        override fun supports(server: StreamServer): Boolean {
+            val url = host(server.url)
+            return url.endsWith("vidspark.to") || url.endsWith("videasy.xyz")
+        }
+
+        override suspend fun extract(server: StreamServer): ExtractionResult {
+            return withContext(Dispatchers.Main) {
+                withTimeout(60_000) {
+                    suspendCancellableCoroutine { continuation ->
+                        val webView = WebView(context)
+                        webView.settings.javaScriptEnabled = true
+                        webView.settings.loadsImagesAutomatically = false
+                        webView.settings.blockNetworkImage = true
+                        webView.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                        webView.settings.domStorageEnabled = true
+                        webView.settings.mediaPlaybackRequiresUserGesture = false
+
+                        fun teardownWebView(wv: WebView) {
+                            try { wv.destroy(); } catch (_: Exception) {}
+                            try { /* clearHistory not available on all platforms */ } catch (_: Exception) {}
+                            try { /* clearCache not available on all platforms */ } catch (_: Exception) {}
+                        }
+
+                        fun finish(result: Result<StreamResult>) {
+                            if (!continuation.isActive) return
+                            result.fold(
+                                onSuccess = { continuation.resume(ExtractionResult.Final(it)) },
+                                onFailure = { continuation.resumeWithException(it) },
+                            )
+                            teardownWebView(webView)
+                        }
+
+                        webView.addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun onStreamFound(url: String) {
+                                if (url.isNotBlank() && continuation.isActive) {
+                                    val headers = refererHeaders(server.url)
+                                    finish(Result.success(StreamResult(url, name, mediaType(url), headers, method = "WebView")))
+                                }
+                            }
+                        }, "NativeBridge")
+
+                        webView.webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                val reqUrl = request.url.toString()
+                                if ((reqUrl.contains(".m3u8") || reqUrl.contains(".mp4")) &&
+                                    !reqUrl.contains("google") && !reqUrl.contains("cloudflare")
+                                ) {
+                                    if (continuation.isActive) {
+                                        val headers = refererHeaders(server.url)
+                                        finish(Result.success(StreamResult(reqUrl, name, mediaType(reqUrl), headers)))
+                                    }
+                                }
+                                val blocked = listOf(
+                                    "googletagmanager", "google-analytics", "clarity", "adscore", "cloudflareinsights"
+                                )
+                                if (blocked.any { reqUrl.contains(it, true) }) {
+                                    return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                                }
+                                return super.shouldInterceptRequest(view, request)
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String) {
+                                runCatching { view.evaluateJavascript(MUTE_ALL_MEDIA_JS, null) }
+                                val script = """
+                                    (() => {
+                                      if (window.__vidsparkHook) return;
+                                      window.__vidsparkHook = true;
+                                      const send = u => window.NativeBridge.onStreamFound(u);
+                                      const isPlayable = s => typeof s === 'string' && /\.(m3u8|mp4)([?#]|$)/i.test(s);
+
+                                      const originalFetch = window.fetch.bind(window);
+                                      window.fetch = async (...args) => {
+                                        const response = await originalFetch(...args);
+                                        try {
+                                          const u = response.url || '';
+                                          if (isPlayable(u)) send(u);
+                                          response.clone().text().then(text => {
+                                            try {
+                                              const json = JSON.parse(text);
+                                              const src = json.url || json.src || json.file || json.playlist || (json.stream && json.stream.playlist);
+                                              if (isPlayable(src)) send(src);
+                                            } catch (e) {}
+                                          }).catch(() => {});
+                                        } catch (e) {}
+                                        return response;
+                                      };
+                                      const origOpen = XMLHttpRequest.prototype.open;
+                                      XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+                                        this.addEventListener('load', function() {
+                                          try {
+                                            if (isPlayable(url)) send(url);
+                                            const resp = this.responseText;
+                                            const json = JSON.parse(resp);
+                                            const src = json.url || json.src || json.file || json.playlist || (json.stream && json.stream.playlist);
+                                            if (isPlayable(src)) send(src);
+                                          } catch (e) {}
+                                        });
+                                        return origOpen.apply(this, [method, url, ...rest]);
+                                      };
+                                      setInterval(() => {
+                                        try {
+                                          const v = document.querySelector('video');
+                                          if (v) {
+                                            const src = v.currentSrc || v.src || '';
+                                            if (isPlayable(src) && !src.startsWith('blob:')) send(src);
+                                          }
+                                          const iframes = document.querySelectorAll('iframe');
+                                          iframes.forEach(f => {
+                                            try {
+                                              const s = f.contentDocument && f.contentDocument.querySelector('video');
+                                              if (s) {
+                                                const src = s.currentSrc || s.src || '';
+                                                if (isPlayable(src) && !src.startsWith('blob:')) send(src);
+                                              }
+                                            } catch (e) {}
+                                          });
+                                        } catch (e) {}
+                                      }, 1500);
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(script, null)
+                            }
+                        }
+
+                        webView.loadUrl(server.url)
+                        continuation.invokeOnCancellation {
+                            teardownWebView(webView)
+                        }
+                    }
+                }
+            }
         }
     }
 
