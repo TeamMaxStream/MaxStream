@@ -92,13 +92,23 @@ object UpdateService {
         bannerDismissed = true
     }
 
-    fun checkInBackground() {
+    fun checkInBackground() = check(includeSameVersion = false)
+
+    /**
+     * Manual check from Settings. Unlike the startup check it also offers a
+     * *rebuild* of the version already installed, which is how a re-published
+     * release (same tag, new installer) can be picked up without bumping the
+     * product version.
+     */
+    fun checkNow() = check(includeSameVersion = true)
+
+    private fun check(includeSameVersion: Boolean) {
         if (checking) return
         checking = true
         checkError = null
         scope.launch {
             try {
-                val found = fetchLatestDesktopRelease()
+                val found = fetchLatestDesktopRelease(includeSameVersion)
                 available = found
                 bannerDismissed = false
             } catch (e: Exception) {
@@ -109,8 +119,6 @@ object UpdateService {
             }
         }
     }
-
-    fun checkNow() = checkInBackground()
 
     /** Downloads the selected desktop installer, reporting progress for the UI. */
     fun download(info: UpdateInfo) {
@@ -231,7 +239,7 @@ object UpdateService {
         downloadError = null
     }
 
-    private fun fetchLatestDesktopRelease(): UpdateInfo? {
+    private fun fetchLatestDesktopRelease(includeSameVersion: Boolean): UpdateInfo? {
         val request = Request.Builder()
             .url(RELEASES_URL)
             .header("User-Agent", USER_AGENT)
@@ -247,7 +255,11 @@ object UpdateService {
                 if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
                 val tag = release.optString("tag_name").trim()
                 val version = versionFromTag(tag) ?: continue
-                if (compareVersions(version, AppConfig.APP_VERSION) <= 0) continue
+                val comparison = compareVersions(version, AppConfig.APP_VERSION)
+                // Older releases are ignored. An equal version is a rebuild of
+                // the installed app and is only offered on a manual check, so
+                // the startup banner does not nag on every launch.
+                if (comparison < 0 || (comparison == 0 && !includeSameVersion)) continue
                 val asset = pickAsset(release.optJSONArray("assets") ?: continue) ?: continue
                 if (best == null || compareVersions(version, best.version) > 0) {
                     best = UpdateInfo(

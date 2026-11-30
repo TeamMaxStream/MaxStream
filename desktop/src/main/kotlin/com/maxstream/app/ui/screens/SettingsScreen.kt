@@ -72,6 +72,7 @@ import com.maxstream.app.ui.components.appClickable
 import com.maxstream.app.ui.components.appFocusRing
 import com.maxstream.app.ui.theme.AppSpacing
 import com.maxstream.app.update.UpdateService
+import com.maxstream.app.update.compareVersions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -866,7 +867,13 @@ private fun UpdateSection() {
                 }
             }
             info != null -> {
-                Text("Version ${info.version} is available", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                val sameVersion = compareVersions(info.version, AppConfig.APP_VERSION) == 0
+                Text(
+                    if (sameVersion) "Version ${info.version} was rebuilt" else "Version ${info.version} is available",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                )
                 Spacer(Modifier.height(2.dp))
                 Text("Installed: ${AppConfig.APP_VERSION}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
@@ -875,7 +882,13 @@ private fun UpdateSection() {
                 Button(onClick = { UpdateService.download(info) }, modifier = Modifier.appFocusRing(cornerRadius = 8.dp)) {
                     Icon(Icons.Default.Download, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (info.assetSize > 0) "Download (${formatBytes(info.assetSize)})" else "Download update")
+                    Text(
+                        when {
+                            sameVersion -> if (info.assetSize > 0) "Reinstall (${formatBytes(info.assetSize)})" else "Reinstall"
+                            info.assetSize > 0 -> "Download (${formatBytes(info.assetSize)})"
+                            else -> "Download update"
+                        },
+                    )
                 }
             }
             checking -> Row(verticalAlignment = Alignment.CenterVertically) {

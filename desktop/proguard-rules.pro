@@ -8,7 +8,10 @@
 -renamesourcefileattribute SourceFile
 
 # --- Entry point --------------------------------------------------------------
--keep class com.maxstream.app.MainKt {
+# jpackage launches <app>.MainKt by name; obfuscating or removing the class
+# makes the installed app fail with "Failed to run JVM" before main runs.
+-keep class com.maxstream.app.MainKt { *; }
+-keepclasseswithmembers class com.maxstream.app.MainKt {
     public static void main(java.lang.String[]);
 }
 

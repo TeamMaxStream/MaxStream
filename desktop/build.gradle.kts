@@ -17,6 +17,36 @@ group = "com.maxstream"
 // sync; the release job in .github/workflows/build.yml enforces it.
 version = "1.8.0"
 
+// A rebuild must be installable over the previous one even when the product
+// version did not change (e.g. re-publishing the same release after a fix).
+// Windows Installer refuses a package whose ProductVersion is not newer than
+// the installed one, so the *installer* version carries a monotonically
+// increasing build number while the app version (AppConfig.APP_VERSION) stays
+// the same. CI supplies GITHUB_RUN_NUMBER / BUILD_NUMBER; local builds fall
+// back to the git commit count.
+val installerBuildNumber: Int =
+    providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+        ?: providers.environmentVariable("BUILD_NUMBER").orNull?.toIntOrNull()
+        ?: runCatching {
+            val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+                .directory(project.projectDir)
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().readText().trim()
+            proc.waitFor()
+            out.toIntOrNull()
+        }.getOrNull()
+        ?: 0
+
+fun installerPackageVersion(appVersion: String): String {
+    val parts = appVersion.split('.').mapNotNull { it.toIntOrNull() }
+    val major = parts.getOrElse(0) { 1 }
+    val minor = parts.getOrElse(1) { 0 }
+    // MSI/EXE product versions allow three numeric fields, each below 65536.
+    val build = (parts.getOrElse(2) { 0 } + installerBuildNumber).coerceIn(1, 65_535)
+    return "$major.$minor.$build"
+}
+
 // Windows laptop app — its own desktop UX. Shares the com.maxstream.app package
 // with the TV/mobile clients but does NOT use Google services (unavailable on
 // desktop); the data layer is a swappable interface so a real backend (the same
@@ -371,16 +401,36 @@ compose.desktop {
             //   jdk.crypto.cryptoki — PKCS#11 provider; avoids missing-provider warnings
             //   jdk.security.auth  — JAAS; pulled in by java.naming on some JDKs
             //   java.management    — MBeans; JNA uses it for process info at runtime
+            //   jdk.naming.dns     — JNDI DNS provider (jdeps cannot see it)
+            //   java.base / java.desktop — Compose windowing + AWT/Swing
+            //   java.logging       — OkHttp/Coil logging (loaded via reflection)
+            //   jdk.unsupported    — sun.misc.Unsafe, used by JNA and Skiko
+            //   jdk.charsets       — non-UTF-8 pages decoded by the extractor
+            //   jdk.zipfs          — jar/zip filesystems used by the resources
             modules(
+                "java.base",
+                "java.desktop",
+                "java.logging",
+                "java.xml",
                 "java.net.http",
                 "java.naming",
                 "java.security.jgss",
                 "java.management",
+                "jdk.unsupported",
                 "jdk.crypto.ec",
                 "jdk.crypto.cryptoki",
                 "jdk.security.auth",
+                "jdk.naming.dns",
+                "jdk.charsets",
+                "jdk.zipfs",
             )
             windows {
+                // Installer-only versions: a newer build number on every build,
+                // so a rebuild with an unchanged app version replaces the
+                // previous installation instead of being rejected as "the same
+                // version". The app version shown in the UI is unaffected.
+                msiPackageVersion = installerPackageVersion(packageVersion ?: "1.8.0")
+                exePackageVersion = installerPackageVersion(packageVersion ?: "1.8.0")
                 // Start Menu + Desktop/launch shortcuts so the app is easy to find.
                 menu = true
                 shortcut = true
