@@ -335,8 +335,11 @@ compose.desktop {
         buildTypes {
             release {
                 proguard {
-                    isEnabled.set(true)
-                    obfuscate.set(true)
+                    // Disabled to match the working AuraMusic desktop build: ProGuard
+                    // obfuscation was stripping a class needed at startup and the
+                    // installed app died before main with "Failed to run JVM".
+                    isEnabled.set(false)
+                    obfuscate.set(false)
                     // Shrink (drop unused code) is on by default; code *optimization*
                     // is off because JNA/OkHttp rely on reflection.
                     optimize.set(false)
