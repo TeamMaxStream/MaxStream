@@ -17,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -29,9 +28,12 @@ import com.maxstream.app.data.cloud.ProfileStore
 import com.maxstream.app.download.DownloadManager
 import com.maxstream.app.player.MpvRuntime
 import com.maxstream.app.player.PlaybackSession
+import com.maxstream.app.resources.Res
+import com.maxstream.app.resources.app_icon
 import com.maxstream.app.ui.Shell
 import com.maxstream.app.ui.theme.DesktopTheme
 import com.maxstream.app.update.UpdateService
+import org.jetbrains.compose.resources.painterResource
 
 fun main() {
     // One-time bootstrap, strictly before the first composition. Running these
@@ -67,7 +69,7 @@ fun main() {
             },
             state = windowState,
             title = "MaxStream",
-            icon = painterResource("drawable/app_icon"),
+            icon = painterResource(Res.drawable.app_icon),
         ) {
             DesktopTheme(useDarkTheme = true, kids = false) {
                 val capturedError = mpvError
