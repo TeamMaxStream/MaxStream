@@ -988,11 +988,14 @@ class StreamExtractor(private val context: Context) {
         )
 
         override suspend fun extract(server: StreamServer): ExtractionResult {
-            // Prefer Worker (website path) first – Worker-signed HLS plays without 428s on low-RAM
-            runCatching { extractViaWorker(server) }
+            // Native first: the Worker hands back a signed /api/media URL, and the
+            // hakunaymatata CDN refuses Cloudflare Worker egress outright (427/429),
+            // so those URLs never play. The native path talks to vidlink.pro
+            // directly and returns the bare CDN URL with no headers, which does.
+            runCatching { extractViaHttp(server) }
                 .getOrNull()
                 ?.let { return it }
-            runCatching { extractViaHttp(server) }
+            runCatching { extractViaWorker(server) }
                 .getOrNull()
                 ?.let { return it }
             // The desktop WebView shim cannot execute JavaScript, so the old
