@@ -78,8 +78,18 @@ fun TrailerDialog(
     onDismiss: () -> Unit,
 ) {
     // Dedicated controller with ytdl enabled — isolated from the main session.
+    //
+    // yt-dlp's default (web) client returns googlevideo URLs that answer 403 to
+    // anything but YouTube's own player, which is what made the trailer load and
+    // then stall forever on a paused black frame. The android_vr client hands
+    // back a plain progressive MP4 that serves 206 to libmpv.
     val controller = remember {
-        PlayerController(extraOptions = mapOf("ytdl" to "yes"))
+        PlayerController(
+            extraOptions = mapOf(
+                "ytdl" to "yes",
+                "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr",
+            ),
+        )
     }
 
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -98,7 +108,9 @@ fun TrailerDialog(
                 controller.play(
                     url = trailer.watchUrl,
                     referer = null,
-                    userAgent = "Mozilla/5.0",
+                    // No forced UA: a bare "Mozilla/5.0" overrode the complete
+                    // one yt-dlp sets for the googlevideo request.
+                    userAgent = null,
                     origin = null,
                 )
             }.onFailure { e ->
@@ -113,11 +125,25 @@ fun TrailerDialog(
 
     // Poll playback state at ~30 fps.
     LaunchedEffect(controller) {
+        val startedAt = System.currentTimeMillis()
         while (isActive) {
             val hasMedia = runCatching { controller.hasMedia() }.getOrDefault(false)
             playing = runCatching { controller.isPlaying }.getOrDefault(false)
             eof = runCatching { controller.eofReached() }.getOrDefault(false)
             if (hasMedia && playing) buffering = false
+            // Nothing at all after 25s means yt-dlp or the CDN failed silently;
+            // surface it instead of leaving a spinner over a black frame.
+            if (buffering && loadError == null &&
+                runCatching { controller.time() }.getOrDefault(0L) == 0L &&
+                System.currentTimeMillis() - startedAt > 25_000L
+            ) {
+                buffering = false
+                loadError = "The trailer did not start. YouTube may be blocked or yt-dlp is missing."
+            }
+            runCatching { controller.consumePlaybackError() }.getOrNull()?.let { error ->
+                buffering = false
+                loadError = "Could not load trailer: $error"
+            }
             val length = runCatching { controller.length() }.getOrDefault(0L)
             val pos = runCatching { controller.time() }.getOrDefault(0L)
             fraction = if (length > 0L) (pos.toFloat() / length).coerceIn(0f, 1f) else 0f

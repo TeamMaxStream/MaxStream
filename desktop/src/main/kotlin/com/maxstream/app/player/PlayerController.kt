@@ -54,6 +54,20 @@ class PlayerController(
     private var desiredVolume = 80
     private var desiredMute = false
 
+    /**
+     * Reason mpv gave up on the current media, or null while it is fine.
+     * Set from the event thread, consumed (and cleared) by the player screen so
+     * a dead server surfaces once instead of on every poll.
+     */
+    @Volatile
+    private var playbackError: String? = null
+
+    fun consumePlaybackError(): String? {
+        val error = playbackError ?: return null
+        playbackError = null
+        return error
+    }
+
     private data class LoadRequest(
         val url: String,
         val referer: String?,
@@ -363,6 +377,7 @@ class PlayerController(
 
     private fun loadLocked(request: LoadRequest) {
         val ctx = handle ?: throw MpvException("mpv is not initialized")
+        playbackError = null
         configureHeadersLocked(ctx, request.referer, request.userAgent, request.origin)
         val rc = commandLocked("loadfile", request.url, "replace")
         if (rc < 0) throw MpvException("mpv could not open the stream: ${error(library, rc)}")
@@ -395,12 +410,31 @@ class PlayerController(
         eventThread = Thread({
             while (eventLoopRunning) {
                 val event = runCatching { lib.mpv_wait_event(ctx, 0.5) }.getOrNull()
-                if (event == null) break
+                    ?: break
+                runCatching { handleEventLocked(lib, event) }
             }
         }, "maxstream-mpv-events").apply {
             isDaemon = true
             start()
         }
+    }
+
+    /**
+     * mpv_event is `{ int event_id; int error; uint64 reply_userdata; void *data }`
+     * (the pointer sits at offset 16 on both 32- and 64-bit layouts), and
+     * mpv_event_end_file starts with `{ int reason; int error; }`.
+     */
+    private fun handleEventLocked(lib: MpvLibrary, event: Pointer) {
+        if (event.getInt(0) != MPV_EVENT_END_FILE) return
+        val data = event.getPointer(16) ?: return
+        // reason 4 = MPV_END_FILE_REASON_ERROR: the stream itself failed, as
+        // opposed to EOF or the playlist moving on.
+        if (data.getInt(0) != MPV_END_FILE_REASON_ERROR) return
+        if (!loaded) return
+        val code = data.getInt(4)
+        playbackError = runCatching { lib.mpv_error_string(code) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "playback failed (mpv error $code)"
     }
 
     private fun releaseLocked() {
@@ -438,6 +472,11 @@ class PlayerController(
         val lib = library ?: return
         val ctx = handle ?: return
         lib.mpv_set_option_string(ctx, name, value)
+    }
+
+    private companion object {
+        const val MPV_EVENT_END_FILE = 7
+        const val MPV_END_FILE_REASON_ERROR = 4
     }
 
     private fun commandLocked(vararg args: String): Int {

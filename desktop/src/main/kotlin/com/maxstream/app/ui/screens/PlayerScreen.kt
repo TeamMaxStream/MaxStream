@@ -78,6 +78,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -238,6 +239,10 @@ fun PlayerScreen(
     var pendingSeekMs by remember { mutableLongStateOf(-1L) }
     // Bumped by the error overlay's Retry to re-run stream resolution.
     var errorAttempt by remember { mutableIntStateOf(0) }
+    // A server that died mid-stream: shown as a dialog, paired with an
+    // automatic switch to the next resolved server (mobile does the same).
+    var failureNotice by remember { mutableStateOf<StreamFailureNotice?>(null) }
+    var failureAttempts by remember { mutableIntStateOf(0) }
 
     val playUrl: (String, ResolvedStream) -> Unit = playUrl@{ url, stream ->
         // Quality/server switches keep the live position; only a fresh start
@@ -329,6 +334,39 @@ fun PlayerScreen(
             playUrl(if (stream.separateAudio) stream.url else q.url, stream)
             applySubtitlesFor(stream)
         }
+    }
+
+    /** Next server in the picker that has not already failed, or -1. */
+    fun nextPlayableIndex(from: Int): Int {
+        if (streams.size <= 1) return -1
+        for (step in 1 until streams.size) {
+            val index = (from + step) % streams.size
+            val candidate = streams[index]
+            if (failedServers.any { it.name.equals(candidate.server, ignoreCase = true) }) continue
+            return index
+        }
+        return -1
+    }
+
+    /**
+     * mpv gave up on the stream that is currently selected. Report the failure,
+     * mark the server dead so it is not offered again, and move straight to the
+     * next resolved server at the same position instead of stopping playback.
+     */
+    fun handlePlaybackFailure(reason: String) {
+        val deadIndex = selectedIndex
+        val dead = streams.getOrNull(deadIndex) ?: return
+        failedServers = failedServers.filterNot { it.name.equals(dead.server, ignoreCase = true) } +
+            FailedServer(dead.server, reason)
+        val next = if (failureAttempts < MAX_FAILOVERS) nextPlayableIndex(deadIndex) else -1
+        if (next >= 0) {
+            failureAttempts++
+            failureNotice = StreamFailureNotice(dead.server, reason, streams[next].server)
+            playStream(next)
+        } else {
+            failureNotice = StreamFailureNotice(dead.server, reason, null)
+        }
+        revealControls()
     }
 
     /**
@@ -703,6 +741,13 @@ fun PlayerScreen(
             if (positionMs <= 0L) positionMs = controller.time()
             lengthMs = controller.length()
             playing = controller.isPlaying
+            // mpv reports a dead stream from its event thread; react once here.
+            val playbackError = controller.consumePlaybackError()
+            if (playbackError != null && !offline && !loading && streams.isNotEmpty()) {
+                handlePlaybackFailure(playbackError)
+            }
+            // Surviving a few seconds proves the fallback stream is healthy.
+            if (failureAttempts > 0 && positionMs > 5_000L) failureAttempts = 0
             if (!seeking) {
                 val p = controller.time()
                 if (p > 0L) positionMs = p
@@ -796,10 +841,28 @@ fun PlayerScreen(
             .fillMaxSize()
             .focusRequester(focusRequester)
             .focusable()
+            .onPreviewKeyEvent { event ->
+                // Material buttons and clickables consume Space to activate
+                // themselves, so a focused control (the play button, a menu row)
+                // swallowed it before this handler ran — Backspace did not, which
+                // is why only that one paused the player. Claim Space first.
+                if (event.type == KeyEventType.KeyDown &&
+                    event.key == Key.Spacebar &&
+                    error == null &&
+                    failureNotice == null &&
+                    openMenu == null &&
+                    !episodePanelOpen
+                ) {
+                    togglePlayPause()
+                    true
+                } else {
+                    false
+                }
+            }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
-                    Key.Spacebar, Key.Backspace -> {
+                    Key.Backspace -> {
                         togglePlayPause()
                         true
                     }
@@ -1319,6 +1382,74 @@ fun PlayerScreen(
                 }
             }
         }
+        // ── Server-failure dialog ──────────────────────────────────────────
+        failureNotice?.let { notice ->
+            Surface(
+                color = Color(0xFF141414),
+                shape = RoundedCornerShape(12.dp),
+                shadowElevation = 24.dp,
+                modifier = Modifier.align(Alignment.Center).width(440.dp),
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(
+                        "Server unavailable",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${notice.server} stopped playing.",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        notice.reason,
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (notice.nextServer != null) {
+                            "Switched to ${notice.nextServer}."
+                        } else {
+                            "No other server could be reached right now."
+                        },
+                        color = if (notice.nextServer != null) Color(0xFF81C784) else Color(0xFFFFB74D),
+                        fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                failureNotice = null
+                                runCatching { focusRequester.requestFocus() }
+                            },
+                            modifier = Modifier.appFocusRing(cornerRadius = 8.dp),
+                        ) {
+                            Text("OK")
+                        }
+                        if (notice.nextServer == null) {
+                            TextButton(
+                                onClick = {
+                                    failureNotice = null
+                                    failureAttempts = 0
+                                    error = null
+                                    errorAttempt++
+                                },
+                                modifier = Modifier.appFocusRing(cornerRadius = 8.dp),
+                            ) {
+                                Text("Retry", color = Color.White.copy(alpha = 0.9f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Next-episode preview (bottom-right, mobile-style).
         if (showNextPreview && nextPreviewSeason != 0) {
             Surface(
@@ -1608,6 +1739,17 @@ fun PlayerScreen(
     }
 }
 
+
+/** How many automatic server hops one player screen may attempt. */
+private const val MAX_FAILOVERS = 6
+
+/** A server that died mid-stream, and what was done about it. */
+private data class StreamFailureNotice(
+    val server: String,
+    val reason: String,
+    /** Server playback moved to, or null when nothing else was reachable. */
+    val nextServer: String?,
+)
 
 @Composable
 private fun PlayerMenu(
