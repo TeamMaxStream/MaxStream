@@ -181,16 +181,20 @@ export default {
   },
 
   profileHeaders(profile, url) {
+    // The hakunaymatata CDN (VidLink and NetMirror both serve from it) only
+    // answers when the request carries no identifying headers at all: a
+    // browser User-Agent gets "428 Forbidden" and any Referer gets "429".
+    // Verified directly against a signed NetMirror/VidLink URL: no headers ->
+    // 206 video/mp4, Chrome UA -> 428, Referer -> 429.
+    if (url && url.includes("hakunaymatata.com")) return {};
+
     const headers = { "User-Agent": USER_AGENT };
     if (profile === "vixsrc") {
       headers.Referer = "https://vixsrc.to/";
       headers.Origin = "https://vixsrc.to";
     } else if (profile === "vidlink") {
-      // The hakunaymatata CDN rejects provider Referer/Origin headers.
-      if (!(url && url.includes("hakunaymatata.com"))) {
-        headers.Referer = "https://vidlink.pro/";
-        headers.Origin = "https://vidlink.pro";
-      }
+      headers.Referer = "https://vidlink.pro/";
+      headers.Origin = "https://vidlink.pro";
     } else if (profile === "netmirror") {
       headers.Referer = `${NETMIRROR_BASE}/`;
     } else if (profile === "2embed") {
