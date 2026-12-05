@@ -535,7 +535,11 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
       shouldPlay: shouldPlay ?? _userWantsPlayback,
     );
     if (ok) {
-      _selectedServerKey = _serverIdentity(server);
+      final key = _serverIdentity(server);
+      _selectedServerKey = key;
+      // A server that just played is not failed: drop it from the dead list so
+      // the next recovery round can consider it again.
+      _failedServerKeys.remove(key);
     }
     return ok;
   }
@@ -892,7 +896,11 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
       return true;
     } catch (e) {
       debugPrint('M3U8VideoPlayer: Error initializing player: $e');
-      _showStatus('Server failed: $e');
+      // Suppress the per-candidate banner while recovering: the user is already
+      // looking at "Loading a working stream from X...", and flipping it to
+      // "Server failed" for each dead candidate in turn made the fallback read
+      // as a string of errors instead of progress. The failure is still logged.
+      if (!_recoveringPlayback) _showStatus('Server failed: $e');
       return false;
     }
   }
@@ -1357,72 +1365,48 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
     if (url == null || _recoveringPlayback || _isLeaving) return;
     _recoveringPlayback = true;
     _playbackRetryCount++;
+    // The playing server is dead: keep it out of the stage-1 candidate list so
+    // a recovery round cannot hand the player the same failing URL back.
+    final deadKey = _selectedServerKey;
+    if (deadKey != null) _failedServerKeys.add(deadKey);
     if (mounted) {
       setState(() {
         _isBuffering = true;
         _statusMessage = 'Stream interrupted. Trying next server...';
       });
     }
-    await Future<void>.delayed(Duration(seconds: 2));
     try {
-      // Re-resolve streams fresh before switching: discovered URLs (esp.
-      // VixSrc tokens) expire quickly, so prefer freshly extracted servers
-      // over stale entries that ExoPlayer rejects with a source error.
-      await _discoverAvailableServers(_serverDiscoveryGeneration);
-      if (!mounted || _isLeaving) return;
-      // After the first failure, switch to another server immediately
-      // instead of retrying a dead stream.
-      final shouldSwitch = _playbackRetryCount >= 1;
-      if (shouldSwitch) {
-        final currentKey = _selectedServerKey;
-        if (currentKey != null) _failedServerKeys.add(currentKey);
-        final candidates = _availableServers
-            .where(
-              (s) =>
-                  (s['url']?.toString() ?? '').isNotEmpty &&
-                  _serverIdentity(s) != currentKey,
-            )
-            .toList();
-        // Try next servers immediately without sequential HEAD validation - was
-        // causing stuck at "Switching to Auto" (6x 15s validates).
-        var switched = false;
-        for (final server in candidates) {
-          _showStatus(
-            'Loading a working stream from ${_sourceLabel(server)}...',
-          );
-          switched = await _tryPlayServer(
-            server,
-            position: _lastStablePosition,
-            primaryUrl: url,
-            // Recovering from a stall is not a request to start playing: if the
-            // user paused (or the screen is going away) the replacement must
-            // come up paused, otherwise it looks like the app un-paused itself.
-            shouldPlay: _userWantsPlayback,
-          );
-          if (switched) break;
-          if (_isLeaving) return;
-        }
-        if (!switched) {
-          _showStatus(
-            'All streams are unavailable right now. Please try again later.',
-          );
-        }
-      } else {
-        await _replacePlayer(
-          url,
-          headers: _streamHeaders,
-          source: _currentSource ?? 'Unknown',
-          qualities: _qualities,
-          selectedQuality: _selectedQuality,
-          isHls: _currentStreamIsHls,
-          position: _lastStablePosition,
-          shouldPlay: _userWantsPlayback,
+      // Stage 1 - switch to a server that is already resolved. This is what the
+      // TV player does: it keeps its resolved list in memory and goes straight
+      // to the next URL, which is why TV fallback feels instant. Mobile used to
+      // run a full re-extraction (WebView extractors included) behind a fixed
+      // 2s delay before trying anything at all.
+      var switched = await _tryResolvedServers(deadUrl: url, deadKey: deadKey);
+      if (_isLeaving) return;
+      if (!switched) {
+        // Stage 2 - every resolved URL failed, which almost always means the
+        // signed tokens expired. Refresh the list once and retry from that.
+        // The server that just failed is allowed back in: a brand-new signed
+        // URL for it (this is the VidLink case) plays fine, and excluding it
+        // reported "all streams unavailable" for titles only it carries.
+        await _discoverAvailableServers(_serverDiscoveryGeneration);
+        if (!mounted || _isLeaving) return;
+        switched = await _tryResolvedServers(
+          deadUrl: url,
+          deadKey: deadKey,
+          allowDeadKey: true,
         );
       }
-      _playbackRetryCount = 0;
+      if (!switched) {
+        _showStatus(
+          'All streams are unavailable right now. Please try again later.',
+        );
+      } else {
+        _playbackRetryCount = 0;
+      }
     } catch (error) {
       debugPrint('M3U8Player: Playback recovery failed: $error');
-      if (mounted && !_isLeaving && _playbackRetryCount >= 1) {
+      if (mounted && !_isLeaving) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -1434,6 +1418,43 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
     } finally {
       _recoveringPlayback = false;
     }
+  }
+
+  /// Tries every server that already has a resolved URL, in list order, and
+  /// returns true as soon as a replacement player is installed.
+  ///
+  /// [allowDeadKey] re-admits the server that just failed when re-discovery
+  /// handed it a brand-new URL: what expired was the signed URL, not the
+  /// provider, so an identity match alone must not disqualify it.
+  Future<bool> _tryResolvedServers({
+    required String deadUrl,
+    String? deadKey,
+    bool allowDeadKey = false,
+  }) async {
+    final candidates = _availableServers.where((server) {
+      final candidateUrl = server['url']?.toString() ?? '';
+      // Same URL means same failing stream - skip it (a refreshed URL for the
+      // same provider passes, which is the point of [allowDeadKey]).
+      if (candidateUrl.isEmpty || candidateUrl == deadUrl) return false;
+      if (allowDeadKey) return true;
+      final key = _serverIdentity(server);
+      return key.isNotEmpty && key != deadKey;
+    }).toList();
+    for (final server in candidates) {
+      if (_isLeaving) return false;
+      _showStatus('Loading a working stream from ${_sourceLabel(server)}...');
+      final ok = await _tryPlayServer(
+        server,
+        position: _lastStablePosition,
+        primaryUrl: deadUrl,
+        // Recovering from a stall is not a request to start playing: if the
+        // user paused (or the screen is going away) the replacement must come
+        // up paused, otherwise it looks like the app un-paused itself.
+        shouldPlay: _userWantsPlayback,
+      );
+      if (ok) return true;
+    }
+    return false;
   }
 
   Future<void> _playNextEpisode() async {
