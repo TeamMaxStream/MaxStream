@@ -117,7 +117,7 @@ class _DownloadProgressDialogState extends State<DownloadProgressDialog> {
             ),
             TextButton(
               onPressed: () async {
-                final uri = Uri.parse('https://maxstreamweb.vercel.app/');
+                final uri = Uri.parse('https://www.maxstream.top/');
                 if (await canLaunchUrl(uri)) {
                   await launchUrl(uri, mode: LaunchMode.externalApplication);
                 }
@@ -142,7 +142,7 @@ class DownloadCompleteDialog extends StatelessWidget {
   });
 
   Future<void> _launchWebsite() async {
-    final uri = Uri.parse('https://maxstreamweb.vercel.app/');
+    final uri = Uri.parse('https://www.maxstream.top/');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
@@ -525,7 +525,7 @@ class UpdateService {
             action: SnackBarAction(
               label: 'Website',
               onPressed: () async {
-                final uri = Uri.parse('https://maxstreamweb.vercel.app/');
+                final uri = Uri.parse('https://www.maxstream.top/');
                 if (await canLaunchUrl(uri)) {
                   await launchUrl(uri, mode: LaunchMode.externalApplication);
                 }

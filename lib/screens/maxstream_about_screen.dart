@@ -134,8 +134,8 @@ class _MaxStreamAboutScreenState extends State<MaxStreamAboutScreen> {
                   _buildActionCard(
                     icon: Icons.language,
                     title: 'Official Website',
-                    subtitle: 'https://maxstreamweb.vercel.app',
-                    onTap: () => _launchUrl('https://maxstreamweb.vercel.app/'),
+                    subtitle: 'https://www.maxstream.top',
+                    onTap: () => _launchUrl('https://www.maxstream.top/'),
                   ),
                   const SizedBox(height: 12),
                   _buildActionCard(

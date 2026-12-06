@@ -31,7 +31,7 @@ object UpdateRepository {
     private const val APK_HINT = "maxstream-tv"
     private const val CHECKSUM_ASSET = "SHA256SUMS"
     private const val RELEASES_URL = "https://github.com/$OWNER/$REPO/releases"
-    private const val WEBSITE_URL = "https://maxstreamweb.vercel.app/"
+    private const val WEBSITE_URL = "https://www.maxstream.top/"
     private const val DOWNLOAD_FILE_NAME = "MaxStream-tv.apk"
     private const val PREFS = "maxstream_tv_settings"
     private const val KEY_AUTO_CHECK = "auto_check_updates"
