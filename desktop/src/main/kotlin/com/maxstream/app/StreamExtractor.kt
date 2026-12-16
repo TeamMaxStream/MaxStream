@@ -85,8 +85,13 @@ class StreamExtractor(private val context: Context) {
         private const val NET_MIRROR_MAX_AUDIO_TRACKS = 8
         private const val NET_MIRROR_PROBE_BYTES = 256 * 1024
         private const val MAX_STREAM_API_HOST = "maxstream-api.maxstream123.workers.dev"
-        /** Raw NetMirror renditions only answer behind MovieBox's Referer. */
+        /** Raw NetMirror renditions only answer behind Nimbus's Referer. */
         private const val MOVIEBOX_REFERER = "https://moviebox.ph/"
+        private const val NIMBUS_API = "https://h5-api.aoneroom.com"
+        private const val NIMBUS_SITE = "https://moviebox01.com"
+        private val nimbusTokenLock = Any()
+        @Volatile private var nimbusGuestToken = ""
+        @Volatile private var nimbusGuestTokenExpiresAt = 0L
         private val MUTE_ALL_MEDIA_JS = "document.querySelectorAll('audio, video').forEach(e => e.muted = true);"
         private val NET_MIRROR_LANGUAGE_CODES = mapOf(
             "arabic" to "ar", "bengali" to "bn", "chinese" to "zh", "dutch" to "nl",
@@ -274,6 +279,7 @@ class StreamExtractor(private val context: Context) {
     private val serverProviders: List<ServerProvider> by lazy {
         listOf(
             StaticTmdbProvider(),
+            NimbusServerProvider(),
             VidrockServerProvider(),
             PrimeSrcServerProvider(),
             // VidukiServerProvider removed: its servers only resolve through a
@@ -298,6 +304,7 @@ class StreamExtractor(private val context: Context) {
             VidemExtractor(),
             FilemoonExtractor(),
             NetMirrorExtractor(),
+            NimbusExtractor(),
             MaxStreamApiExtractor(),
             StreamWishExtractor(),
             DoodLaExtractor(),
@@ -720,6 +727,163 @@ class StreamExtractor(private val context: Context) {
             )
 
             return servers
+        }
+    }
+
+    /**
+     * Nimbus (moviebox01.com): searches the web BFF by title and returns the
+     * matching subject so [NimbusExtractor] can ask the site's play endpoint
+     * for signed MP4 streams. Auth uses a guest bearer minted on the first call.
+     */
+    private fun nimbusClientToken(): String {
+        val ts = System.currentTimeMillis() / 1000L
+        val md5 = MessageDigest.getInstance("MD5")
+            .digest(ts.toString().reversed().toByteArray())
+            .joinToString("") { String.format(Locale.US, "%02x", it) }
+        return "$ts,$md5"
+    }
+
+    private fun nimbusBearer(force: Boolean = false): String {
+        synchronized(nimbusTokenLock) {
+            val now = System.currentTimeMillis()
+            if (!force && nimbusGuestToken.isNotBlank() && now < nimbusGuestTokenExpiresAt) {
+                return nimbusGuestToken
+            }
+            try {
+                val headers = mapOf(
+                    "Accept" to "application/json",
+                    "X-Request-Lang" to "en",
+                    "X-Client-Info" to "{\"timezone\":\"UTC\"}",
+                    "X-Client-Token" to nimbusClientToken(),
+                )
+                val request = Request.Builder()
+                    .url("$NIMBUS_API/wefeed-h5api-bff/home?host=moviebox01.com")
+                    .header("User-Agent", userAgent)
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val raw = response.header("x-user").orEmpty()
+                    val token = runCatching { JSONObject(raw).optString("token") }.getOrDefault("")
+                    if (token.isNotBlank()) {
+                        nimbusGuestToken = token
+                        nimbusGuestTokenExpiresAt = now + 12L * 60L * 60L * 1000L
+                    }
+                }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                Log.w(tag, "Nimbus token fetch failed: ${error.message}")
+            }
+            return nimbusGuestToken
+        }
+    }
+
+    private fun nimbusNormalizeTitle(value: String): String =
+        value.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    private fun nimbusSearchItems(query: String): JSONArray {
+        for (attempt in 0..1) {
+            val token = nimbusBearer(force = attempt > 0)
+            if (token.isBlank()) continue
+            try {
+                val body = JSONObject()
+                    .put("keyword", query)
+                    .put("page", 1)
+                    .put("perPage", 12)
+                    .put("subjectType", 0)
+                    .toString()
+                val headers = mapOf(
+                    "Accept" to "application/json",
+                    "content-type" to "application/json",
+                    "Referer" to "$NIMBUS_SITE/",
+                    "X-Request-Lang" to "en",
+                    "X-Client-Info" to "{\"timezone\":\"UTC\"}",
+                    "Authorization" to "Bearer $token",
+                )
+                val request = Request.Builder()
+                    .url("$NIMBUS_API/wefeed-h5api-bff/subject/search")
+                    .header("User-Agent", userAgent)
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .post(body.toRequestBody("application/json".toMediaType()))
+                    .build()
+                val rawBody = client.newCall(request).execute().use { response ->
+                    val text = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("HTTP ${response.code} from Nimbus search")
+                    }
+                    text
+                }
+                val root = JSONObject(rawBody)
+                if (root.optInt("code") != 0) {
+                    if (attempt == 0) nimbusGuestToken = ""
+                    continue
+                }
+                return root.optJSONObject("data")?.optJSONArray("items") ?: JSONArray()
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                Log.w(tag, "Nimbus search failed: ${error.message}")
+            }
+        }
+        return JSONArray()
+    }
+
+    private fun findNimbusSubject(title: String, isMovie: Boolean): JSONObject? {
+        val wantedType = if (isMovie) "1" else "2"
+        val wanted = nimbusNormalizeTitle(title)
+        if (wanted.isBlank()) return null
+        val words = wanted.split(" ").filter { it.isNotBlank() }
+        val queries = buildList {
+            add(title)
+            if (words.size > 3) add(words.take(3).joinToString(" "))
+            if (words.size > 2) add(words.take(2).joinToString(" "))
+        }.distinct()
+        for (query in queries) {
+            val items = nimbusSearchItems(query)
+            var best: JSONObject? = null
+            var bestScore = 0
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                if (item.optString("subjectType") != wantedType) continue
+                if (!item.optBoolean("hasResource", true)) continue
+                val candidate = nimbusNormalizeTitle(item.optString("title"))
+                val score = when {
+                    candidate == wanted -> 4
+                    candidate.startsWith(wanted) -> 3
+                    wanted.startsWith(candidate) -> 2
+                    candidate.contains(wanted) || wanted.contains(candidate) -> 1
+                    words.size >= 2 && candidate.startsWith(words.take(2).joinToString(" ")) -> 1
+                    else -> 0
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    best = item
+                }
+            }
+            if (best != null) return best
+        }
+        return null
+    }
+
+
+    private inner class NimbusServerProvider : ServerProvider {
+        override val name = "Nimbus"
+
+        override suspend fun getServers(request: MediaRequest): List<StreamServer> {
+            if (request.title.isBlank()) return emptyList()
+            val item = withContext(Dispatchers.IO) {
+                runCatching { findNimbusSubject(request.title, request.isMovie) }.getOrNull()
+            } ?: return emptyList()
+            val subjectId = item.optString("subjectId")
+            val detailPath = item.optString("detailPath")
+            if (subjectId.isBlank() || detailPath.isBlank()) return emptyList()
+            val se = if (request.isMovie) 0 else request.season
+            val ep = if (request.isMovie) 0 else request.episode
+            return listOf(
+                StreamServer(
+                    "Nimbus",
+                    "$NIMBUS_SITE/detail/$detailPath?subjectId=$subjectId&se=$se&ep=$ep",
+                    refererHeaders("$NIMBUS_SITE/"),
+                ),
+            )
         }
     }
 
@@ -3242,7 +3406,7 @@ class StreamExtractor(private val context: Context) {
                     primary.second ?: throw IllegalStateException("NetMirror download-info vanished")
 
                 // A slow hop to one transport starves the video renderer while the
-                // audio keeps playing from its buffer, so time the raw MovieBox CDN
+                // audio keeps playing from its buffer, so time the raw Nimbus CDN
                 // and the site's own proxy and play whichever moves bytes faster.
                 val probeEntry = netMirrorQualities(primaryInfo).maxByOrNull { it.optInt("res") }
                     ?: netMirrorQualities(primaryInfo).first()
@@ -3429,6 +3593,75 @@ class StreamExtractor(private val context: Context) {
      * provider chain and answers with a playable URL plus headers, qualities
      * and subtitles.
      */
+    /** Nimbus (moviebox01.com) play endpoint -> signed MP4 qualities. */
+    private inner class NimbusExtractor : HostExtractor {
+        override val name = "Nimbus"
+
+        override fun supports(server: StreamServer): Boolean =
+            host(server.url).endsWith("moviebox01.com")
+
+        override suspend fun extract(server: StreamServer): ExtractionResult {
+            val uri = URI(server.url)
+            val detailPath = uri.path.orEmpty().substringAfter("/detail/", "").trim('/')
+            val query = uri.query.orEmpty()
+            fun param(key: String): String = query.split("&").mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx > 0 && part.substring(0, idx) == key) part.substring(idx + 1) else null
+            }.firstOrNull().orEmpty()
+            val subjectId = param("subjectId")
+            val se = param("se").ifBlank { "0" }
+            val ep = param("ep").ifBlank { "0" }
+            require(subjectId.isNotBlank() && detailPath.isNotBlank()) { "Nimbus server URL is incomplete" }
+
+            val playUrl = "$NIMBUS_API/wefeed-h5api-bff/subject/play" +
+                "?subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath&streamSignType=0"
+            val json = getJson(
+                playUrl,
+                mapOf(
+                    "Accept" to "application/json",
+                    "Referer" to "$NIMBUS_SITE/detail/$detailPath",
+                    "X-Request-Lang" to "en",
+                    "X-Client-Info" to "{\"timezone\":\"UTC\"}",
+                ),
+            )
+            require(json.optInt("code") == 0) {
+                "Nimbus play failed: ${json.optString("message")}"
+            }
+            val data = json.optJSONObject("data") ?: error("Nimbus returned no play data")
+            val streams = data.optJSONArray("streams") ?: JSONArray()
+            val options = mutableListOf<QualityOption>()
+            val seen = mutableSetOf<Int>()
+            for (i in 0 until streams.length()) {
+                val item = streams.optJSONObject(i) ?: continue
+                if (item.optBoolean("vipLocked", false)) continue
+                val url = item.optString("url")
+                if (url.isBlank()) continue
+                val height = item.optString("resolutions").takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+                if (height > 0 && !seen.add(height)) continue
+                options += QualityOption(
+                    if (height > 0) "${height}p" else "Auto",
+                    url,
+                    height,
+                    item.optString("codecName").ifBlank { "h264" },
+                )
+            }
+            require(options.isNotEmpty()) { "Nimbus returned no playable MP4 streams" }
+            val qualities = options.sortedByDescending { it.height }
+            val playbackHeaders = refererHeaders(MOVIEBOX_REFERER)
+            Log.d(tag, "Nimbus resolved ${qualities.first().label} (${qualities.size} qualities) for $detailPath")
+            return ExtractionResult.Final(
+                StreamResult(
+                    url = qualities.first().url,
+                    source = name,
+                    type = "direct_video",
+                    headers = playbackHeaders,
+                    qualities = qualities,
+                    method = "Nimbus",
+                ),
+            )
+        }
+    }
+
     private inner class MaxStreamApiExtractor : HostExtractor {
         override val name = "MaxStream API"
 
