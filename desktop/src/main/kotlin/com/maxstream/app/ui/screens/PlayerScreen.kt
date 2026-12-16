@@ -253,7 +253,7 @@ fun PlayerScreen(
             ?.label?.takeIf { it.isNotBlank() } ?: "Auto"
         val started = runCatching {
             PlaybackSession.play(
-                request = request,
+                request = request.copy(season = currentSeason, episode = currentEpisode),
                 url = url,
                 referer = stream.referer,
                 userAgent = stream.userAgent,
@@ -521,6 +521,10 @@ fun PlayerScreen(
     suspend fun playNextEpisode() {
         if (isMovie || autoAdvancing) return
         autoAdvancing = true
+        // Drop the stale preview overlay immediately so it cannot keep showing
+        // the previous "next episode" while the new one loads.
+        showNextPreview = false
+        endedHandled = true
         try {
             val numbers = seasonEpisodes.map { it.number }.filter { it > 0 }
             val maxInSeason = numbers.maxOrNull()
@@ -575,7 +579,7 @@ fun PlayerScreen(
 
         // Returning from the mini-player: reattach to the live mpv media and
         // source list instead of resolving and starting from zero.
-        if (errorAttempt == 0 && PlaybackSession.isActiveFor(request)) {
+        if (errorAttempt == 0 && PlaybackSession.isActiveFor(request, currentSeason, currentEpisode)) {
             streams = PlaybackSession.streams
             selectedIndex = PlaybackSession.selectedIndex
             // Subtitles live inside mpv's new playlist after a server switch;
@@ -601,7 +605,7 @@ fun PlayerScreen(
         request.localPath?.let { path ->
             val started = runCatching {
                 PlaybackSession.play(
-                    request = request,
+                    request = request.copy(season = currentSeason, episode = currentEpisode),
                     url = path,
                     referer = null,
                     userAgent = null,

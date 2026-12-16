@@ -60,11 +60,11 @@ object PlaybackSession {
      * True when the player screen for [request] can reattach to the live
      * session instead of resolving the title again.
      */
-    fun isActiveFor(request: PlayRequest): Boolean {
+    fun isActiveFor(request: PlayRequest, season: Int = request.season, episode: Int = request.episode): Boolean {
         val current = nowPlaying ?: return false
         return current.request.itemId == request.itemId &&
-            current.request.season == request.season &&
-            current.request.episode == request.episode &&
+            current.request.season == season &&
+            current.request.episode == episode &&
             current.request.mediaType == request.mediaType &&
             current.request.localPath == request.localPath &&
             controller.hasMedia()
