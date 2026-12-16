@@ -1164,7 +1164,8 @@ class StreamExtractor(private val context: Context) {
             }
             require(options.isNotEmpty()) { "Nimbus returned no playable MP4 streams" }
             val qualities = options.sortedByDescending { it.height }
-            val playbackHeaders = refererHeaders(MOVIEBOX_REFERER)
+            // The CDN rejects any other Referer with HTTP 429/403.
+            val playbackHeaders = refererHeaders("$NIMBUS_SITE/")
             Log.d(tag, "Nimbus resolved ${qualities.first().label} (${qualities.size} qualities) for $detailPath")
             return ExtractionResult.Final(
                 StreamResult(
