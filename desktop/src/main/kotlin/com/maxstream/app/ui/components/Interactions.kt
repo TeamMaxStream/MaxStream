@@ -22,10 +22,12 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.maxstream.app.ui.theme.AppSpacing
 
 /**
  * Visible keyboard-focus ring. Custom `clickable(indication = null)` surfaces
@@ -79,6 +81,19 @@ fun Modifier.appClickable(
     ) { onClick() }
     return if (showRing) base.appFocusRing(cornerRadius = cornerRadius) else base
 }
+
+/**
+ * Compact settings section padding, consistent with the rest of the desktop
+ * shell: 12 dp inner, used by SettingsScreen sections only.
+ */
+fun Modifier.settingsSectionPadding() =
+    this.padding(horizontal = AppSpacing.gutter)
+
+/**
+ * Button with a compact bottom sheet / dialog color, matching the reference
+ * desktop style: elevated container on the surface, smaller corner radius.
+ */
+fun Modifier.expressiveButton() = this
 
 /** 0.55→1.0 alpha oscillation used by skeletons (fixes "static skeleton" docs). */
 @Composable

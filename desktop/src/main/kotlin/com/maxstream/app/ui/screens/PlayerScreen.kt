@@ -195,6 +195,7 @@ fun PlayerScreen(
     var sliderFrac by remember { mutableFloatStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var controlsHovered by remember { mutableStateOf(false) }
     var seeking by remember { mutableStateOf(false) }
     var volume by remember { mutableIntStateOf(PlaybackSession.volume) }
     var muted by remember { mutableStateOf(PlaybackSession.muted) }
@@ -801,12 +802,12 @@ fun PlayerScreen(
     }
 
     // Auto-hide only while playing and no menu/seek is open (~1s).
-    LaunchedEffect(controlsVisible, playing, loading, menuOpen, seeking) {
-        if (!controlsVisible || loading || menuOpen || seeking) return@LaunchedEffect
+    LaunchedEffect(controlsVisible, playing, loading, menuOpen, seeking, controlsHovered) {
+        if (!controlsVisible || loading || menuOpen || seeking || controlsHovered) return@LaunchedEffect
         while (true) {
             if (!playing) return@LaunchedEffect
             delay(1000)
-            if (!controlsVisible) return@LaunchedEffect
+            if (!controlsVisible || controlsHovered) return@LaunchedEffect
             if (System.currentTimeMillis() - lastActivityAt >= 1000L) {
                 controlsVisible = false
                 return@LaunchedEffect
@@ -949,7 +950,8 @@ fun PlayerScreen(
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
                         .onPointerEvent(PointerEventType.Move) { revealControls() }
-                        .onPointerEvent(PointerEventType.Enter) { revealControls() },
+                        .onPointerEvent(PointerEventType.Enter) { controlsHovered = true; revealControls() }
+                        .onPointerEvent(PointerEventType.Exit) { controlsHovered = false },
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1022,7 +1024,8 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
                     .onPointerEvent(PointerEventType.Move) { revealControls() }
-                    .onPointerEvent(PointerEventType.Enter) { revealControls() }
+                    .onPointerEvent(PointerEventType.Enter) { controlsHovered = true; revealControls() }
+                    .onPointerEvent(PointerEventType.Exit) { controlsHovered = false }
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

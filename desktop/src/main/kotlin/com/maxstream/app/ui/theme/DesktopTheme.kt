@@ -32,16 +32,19 @@ private val LightColors = lightColorScheme(
     secondaryContainer = Color(0xFFFFDAD6),
     onSecondaryContainer = Color(0xFF410002),
     tertiary = Color(0xFF7A5900),
-    background = Color(0xFFFFFBFF),
-    onBackground = Color(0xFF201A1A),
-    surface = Color(0xFFFFFBFF),
-    onSurface = Color(0xFF201A1A),
-    surfaceVariant = Color(0xFFF5DDDA),
-    onSurfaceVariant = Color(0xFF534341),
-    outline = Color(0xFF857370),
-    outlineVariant = Color(0xFFD8C2BF),
-    // M3 light error tone — the old value was the *dark* palette's error,
-    // which reads washed-out on light surfaces.
+    background = Color(0xFFF5F5F7),
+    onBackground = Color(0xFF1C1B1F),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF1C1B1F),
+    surfaceVariant = Color(0xFFECECEC),
+    onSurfaceVariant = Color(0xFF49454F),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF5F5F7),
+    surfaceContainer = Color(0xFFEFEFEF),
+    surfaceContainerHigh = Color(0xFFE6E6E6),
+    surfaceContainerHighest = Color(0xFFDCDCDC),
+    outline = Color(0xFF79747E),
+    outlineVariant = Color(0xFFCAC4D0),
     error = Color(0xFFB3261E),
     onError = Color.White,
 )
@@ -56,14 +59,17 @@ private val DarkColors = darkColorScheme(
     secondaryContainer = Color(0xFF8C3D3F),
     onSecondaryContainer = Color(0xFFFFDAD6),
     tertiary = Color(0xFFF5C242),
-    background = Color(0xFF0D0D0F),
-    onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF1A1A1E),
-    onSurface = Color.White,
-    // Slightly lifted from #1E1E1E: it sat ~1.5% above `surface`, making
-    // skeletons, tracks and the nav-rail backdrop nearly invisible.
-    surfaceVariant = Color(0xFF25252C),
+    background = Color(0xFF101010),
+    onBackground = Color(0xFFEFEFEF),
+    surface = Color(0xFF121212),
+    onSurface = Color(0xFFEFEFEF),
+    surfaceVariant = Color(0xFF232328),
     onSurfaceVariant = Color(0xFFB3B3B3),
+    surfaceContainerLowest = Color(0xFF0A0A0A),
+    surfaceContainerLow = Color(0xFF141418),
+    surfaceContainer = Color(0xFF1A1A1E),
+    surfaceContainerHigh = Color(0xFF222228),
+    surfaceContainerHighest = Color(0xFF2A2A32),
     outline = Color(0xFF74777F),
     outlineVariant = Color(0xFF444850),
     error = Color(0xFFCF6679),
@@ -168,11 +174,11 @@ private val MaxStreamTypography = Typography(
 )
 
 private val MaxStreamShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(16.dp),
+    small = RoundedCornerShape(20.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 /**
@@ -185,7 +191,7 @@ object AppSpacing {
     val sm = 8.dp
     val md = 12.dp
     val lg = 16.dp
-    val gutter = 20.dp // page/content horizontal padding
+    val gutter = 16.dp // page/content horizontal padding
     val xl = 24.dp
     val xxl = 32.dp
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.maxstream.app.update.UpdateService
+import com.maxstream.app.ui.theme.AppSpacing
 
 /**
  * Slim startup banner when GitHub publishes a newer desktop MSI. It only
@@ -39,16 +40,16 @@ fun UpdateBanner(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f))
+            .padding(horizontal = AppSpacing.lg, vertical = 6.dp),
     ) {
         Icon(
             Icons.Default.Download,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(16.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             "MaxStream ${info.version} is available",
             color = MaterialTheme.colorScheme.onSurface,
@@ -57,17 +58,17 @@ fun UpdateBanner(
         )
         Spacer(Modifier.weight(1f))
         TextButton(onClick = onOpenSettings) {
-            Text("Update", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Text("Update", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
         }
         IconButton(
             onClick = { UpdateService.dismissBanner() },
-            modifier = Modifier.size(30.dp),
+            modifier = Modifier.size(28.dp),
         ) {
             Icon(
                 Icons.Default.Close,
                 contentDescription = "Dismiss update",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
             )
         }
     }

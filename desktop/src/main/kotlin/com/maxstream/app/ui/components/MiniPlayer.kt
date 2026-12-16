@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.maxstream.app.ui.theme.AppSpacing
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -99,26 +100,26 @@ fun MiniPlayer(
     // Width: 640 dp — wide enough that the 16:9 preview is comfortably readable.
     Surface(
         modifier = modifier
-            .width(640.dp)
-            .appClickable(cornerRadius = 16.dp) { onExpand(current.request) },
-        shape = RoundedCornerShape(16.dp),
+            .width(600.dp)
+            .appClickable(cornerRadius = 12.dp) { onExpand(current.request) },
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 12.dp,
-        shadowElevation = 18.dp,
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp,
     ) {
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier.padding(AppSpacing.sm),
             ) {
                 // ── Video preview ─────────────────────────────────────────────
-                // 200×113 dp gives a proper 16:9 thumbnail you can actually
+                // 180×101 dp gives a proper 16:9 thumbnail you can actually
                 // read — roughly the size of a business card held at arm's length.
                 Box(
                     Modifier
-                        .width(200.dp)
-                        .height(113.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .width(180.dp)
+                        .height(101.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFF23252C)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -139,7 +140,7 @@ fun MiniPlayer(
                                 if (current.local) Icons.Default.Download else Icons.Default.PlayArrow,
                                 null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(28.dp),
                             )
                         }
                     }
@@ -155,7 +156,7 @@ fun MiniPlayer(
                     )
                 }
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(8.dp))
 
                 // ── Title / subtitle / progress ───────────────────────────────
                 Column(Modifier.weight(1f)) {
@@ -167,15 +168,15 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         subtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier
@@ -185,7 +186,7 @@ fun MiniPlayer(
                     )
                 }
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
 
                 // ── Controls ──────────────────────────────────────────────────
                 IconButton(onClick = { controller.togglePlayPause() }) {
@@ -193,7 +194,7 @@ fun MiniPlayer(
                         if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (playing) "Pause" else "Play",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 IconButton(onClick = { onExpand(current.request) }) {

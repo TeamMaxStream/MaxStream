@@ -1,5 +1,6 @@
 package com.maxstream.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,8 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +31,9 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tv
@@ -40,7 +46,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.maxstream.app.data.AppPrefs
@@ -96,172 +105,180 @@ fun SettingsScreen(
     var qualityMenuOpen by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf("Account") }
+    var sectionQuery by remember { mutableStateOf("") }
 
-    ScrollableColumn(contentPadding = PaddingValues(AppSpacing.xl)) {
-        Text(
-            "Settings",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(AppSpacing.gutter))
-
-        // ── Account ───────────────────────────────────────────────────────────
-        SettingSection("Account") {
-            AccountSection(onSignOut = { confirmSignOut = true })
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Appearance ────────────────────────────────────────────────────────
-        SettingSection("Appearance") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (useDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "Dark theme",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.width(200.dp),
-                )
-                Switch(checked = useDarkTheme, onCheckedChange = onThemeChange)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Streaming quality ─────────────────────────────────────────────────
-        SettingSection("Streaming") {
-            Column {
-                Text(
-                    "Default quality",
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = { qualityMenuOpen = true }, modifier = Modifier.appFocusRing(cornerRadius = 8.dp)) {
-                    Text(quality, color = MaterialTheme.colorScheme.onSurface)
-                }
-                DropdownMenu(expanded = qualityMenuOpen, onDismissRequest = { qualityMenuOpen = false }) {
-                    listOf("Auto", "480p", "720p", "1080p", "4K").forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option, color = MaterialTheme.colorScheme.onSurface) },
-                            onClick = {
-                                quality = option
-                                AppPrefs.setDefaultQuality(option)
-                                qualityMenuOpen = false
-                            },
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxSize()) {
+            // Left: grouped settings navigation with a search field, matching
+            // the reference desktop layout: connected segmented rows in
+            // surface-container colors with a secondary-container selection.
+            Column(
+                Modifier
+                    .width(360.dp)
+                    .fillMaxHeight()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            ) {
+                OutlinedTextField(
+                    value = sectionQuery,
+                    onValueChange = { sectionQuery = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            "Search settings",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Search,
+                            null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(16.dp))
+                ScrollableColumn(modifier = Modifier.fillMaxSize(), autoFocus = false) {
+                    val query = sectionQuery.trim().lowercase()
+                    settingsGroups.forEach { group ->
+                        val visible = group.sections.filter { name ->
+                            query.isEmpty() ||
+                                name.lowercase().contains(query) ||
+                                (sectionSubtitle(name)?.lowercase()?.contains(query) == true)
+                        }
+                        if (visible.isNotEmpty()) {
+                            Text(
+                                group.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+                            )
+                            visible.forEachIndexed { index, name ->
+                                SettingsNavItem(
+                                    name = name,
+                                    selected = selected == name,
+                                    first = index == 0,
+                                    last = index == visible.lastIndex,
+                                    onClick = { selected = name },
+                                )
+                                if (index != visible.lastIndex) Spacer(Modifier.height(4.dp))
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Used when a server offers multiple renditions.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
             }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Subtitle settings ─────────────────────────────────────────────────
-        SettingSection("Subtitle Settings", leadingIcon = {
-            Icon(Icons.Default.Subtitles, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }) {
-            SubtitleSettingsSection()
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Download settings ─────────────────────────────────────────────────
-        SettingSection("Download Settings", leadingIcon = {
-            Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }) {
-            DownloadSettingsSection()
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Streaming providers ───────────────────────────────────────────────
-        SettingSection("Streaming Services", leadingIcon = {
-            Icon(Icons.Default.Tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }) {
-            StreamingProvidersSection()
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Provider health ───────────────────────────────────────────────────
-        SettingSection("Provider Health", leadingIcon = {
-            Icon(Icons.Default.HealthAndSafety, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }) {
-            ProviderHealthSection()
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Profiles ──────────────────────────────────────────────────────────
-        SettingSection("Profiles") {
-            Column {
-                Text(
-                    ProfileStore.activeProfile?.name ?: "No profile selected",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "${ProfileStore.profiles.size} of ${ProfileStore.MAX_PROFILES} profiles",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onManageProfiles, modifier = Modifier.appFocusRing(cornerRadius = 8.dp)) {
-                    Text("Manage profiles", color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── Updates ───────────────────────────────────────────────────────────
-        SettingSection("Updates") {
-            UpdateSection()
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ── About ─────────────────────────────────────────────────────────────
-        SettingSection("About") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Column {
+            // Right: title header plus a rounded surface-container-low panel.
+            Column(Modifier.weight(1f).fillMaxHeight().padding(end = 12.dp, bottom = 12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().height(80.dp).padding(start = 32.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        "MaxStream Desktop",
-                        color = MaterialTheme.colorScheme.onSurface,
+                        selected,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        "Version ${AppConfig.APP_VERSION}  •  Stream movies & series free",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
-                    Text(
-                        "Catalog by TMDB  •  Sync via Firebase",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    ScrollableColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(20.dp),
+                        autoFocus = false,
+                    ) {
+                        when (selected) {
+                    "Account" -> SettingSection("Account") {
+                        AccountSection(onSignOut = { confirmSignOut = true })
+                    }
+                    "Appearance" -> SettingSection("Appearance") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (useDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
+                                null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Dark theme",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.width(200.dp),
+                            )
+                            Switch(checked = useDarkTheme, onCheckedChange = onThemeChange)
+                        }
+                    }
+                    "Streaming" -> SettingSection("Streaming") {
+                        Column {
+                            Text("Default quality", color = MaterialTheme.colorScheme.onSurface)
+                            Spacer(Modifier.height(AppSpacing.sm))
+                            OutlinedButton(onClick = { qualityMenuOpen = true }, modifier = Modifier.appFocusRing(cornerRadius = 12.dp)) {
+                                Text(quality, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(expanded = qualityMenuOpen, onDismissRequest = { qualityMenuOpen = false }) {
+                                listOf("Auto", "480p", "720p", "1080p", "4K").forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option, color = MaterialTheme.colorScheme.onSurface) },
+                                        onClick = {
+                                            quality = option
+                                            AppPrefs.setDefaultQuality(option)
+                                            qualityMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(AppSpacing.sm))
+                            Text("Used when a server offers multiple renditions.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+                    "Subtitle Settings" -> SettingSection("Subtitle Settings", leadingIcon = {
+                        Icon(Icons.Default.Subtitles, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }) { SubtitleSettingsSection() }
+                    "Download Settings" -> SettingSection("Download Settings", leadingIcon = {
+                        Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }) { DownloadSettingsSection() }
+                    "Streaming Services" -> SettingSection("Streaming Services", leadingIcon = {
+                        Icon(Icons.Default.Tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }) { StreamingProvidersSection() }
+                    "Provider Health" -> SettingSection("Provider Health", leadingIcon = {
+                        Icon(Icons.Default.HealthAndSafety, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }) { ProviderHealthSection() }
+                    "Profiles" -> SettingSection("Profiles") {
+                        Column {
+                            Text(ProfileStore.activeProfile?.name ?: "No profile selected", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text("${ProfileStore.profiles.size} of ${ProfileStore.MAX_PROFILES} profiles", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            Spacer(Modifier.height(AppSpacing.sm))
+                            OutlinedButton(onClick = onManageProfiles, modifier = Modifier.appFocusRing(cornerRadius = 12.dp)) {
+                                Text("Manage profiles", color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    "Updates" -> SettingSection("Updates") { UpdateSection() }
+                    "About" -> SettingSection("About") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("MaxStream Desktop", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Version ${AppConfig.APP_VERSION}  •  Stream movies & series free", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                Text("Catalog by TMDB  •  Sync via Firebase", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                        }
+                    }
                 }
             }
         }
     }
-
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
@@ -321,8 +338,8 @@ private fun AccountSection(onSignOut: () -> Unit) {
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.appFocusRing(cornerRadius = 8.dp)) {
+            Spacer(Modifier.height(AppSpacing.sm))
+            OutlinedButton(onClick = onSignOut, modifier = Modifier.appFocusRing(cornerRadius = 12.dp)) {
                 Icon(Icons.AutoMirrored.Filled.Logout, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Sign out", color = MaterialTheme.colorScheme.primary)
@@ -366,19 +383,19 @@ private fun SubtitleSettingsSection() {
     val previewBg = remember(AppPrefs.subtitleBgColor) { parseHexColor(AppPrefs.subtitleBgColor) }
     val previewText = remember(textColor) { parseHexColor(textColor) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Preview strip
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF111111)),
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+            // Preview strip
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF111111)),
             contentAlignment = if (position == "top") Alignment.TopCenter else Alignment.BottomCenter,
         ) {
             Box(
                 Modifier
-                    .padding(8.dp)
+                    .padding(AppSpacing.sm)
                     .background(previewBg.copy(alpha = bgOpacity), RoundedCornerShape(4.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -522,13 +539,13 @@ private fun DownloadSettingsSection() {
 
     var confirmClear by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Storage info card
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                .padding(12.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+            // Storage info card
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(AppSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Default.Storage, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -649,48 +666,48 @@ private val knownProviders = listOf(
 private fun StreamingProvidersSection() {
     var preferred by remember { mutableStateOf(AppPrefs.preferredProviderIds) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "Enable notifications for new content on your favourite services.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        knownProviders.forEach { provider ->
-            val enabled = provider.id in preferred
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Color(provider.colorHex).copy(alpha = if (enabled) 0.18f else 0.07f),
-                        RoundedCornerShape(8.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+            Text(
+                "Enable notifications for new content on your favourite services.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(AppSpacing.xs))
+            knownProviders.forEach { provider ->
+                val enabled = provider.id in preferred
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Color(provider.colorHex).copy(alpha = if (enabled) 0.18f else 0.07f),
+                        )
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .background(Color(provider.colorHex), RoundedCornerShape(3.dp)),
                     )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(10.dp)
-                        .background(Color(provider.colorHex), RoundedCornerShape(3.dp)),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    provider.name,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp,
-                    fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = { on ->
-                        AppPrefs.toggleProvider(provider.id, on)
-                        preferred = AppPrefs.preferredProviderIds
-                    },
-                )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        provider.name,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { on ->
+                            AppPrefs.toggleProvider(provider.id, on)
+                            preferred = AppPrefs.preferredProviderIds
+                        },
+                    )
+                }
             }
         }
-    }
 }
 
 // ── Provider health ───────────────────────────────────────────────────────────
@@ -764,50 +781,51 @@ private fun ProviderHealthSection() {
     val healthyCount = results.count { it.healthy == true }
     val unhealthyCount = results.count { it.healthy == false }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Summary row
-        if (done) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("✓ $healthyCount healthy", color = Color(0xFF4CAF50), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("✗ $unhealthyCount down", color = MaterialTheme.colorScheme.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        // Provider rows
-        results.forEach { r ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                when (r.healthy) {
-                    true -> Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
-                    false -> Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                    null -> if (testing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Default.Help, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+            // Summary row
+            if (done) {
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.lg)) {
+                    Text("✓ $healthyCount healthy", color = Color(0xFF4CAF50), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("✗ $unhealthyCount down", color = MaterialTheme.colorScheme.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(r.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text(
-                    when {
-                        r.healthy == true && r.ms != null -> "${r.ms} ms"
-                        r.healthy == false -> r.error ?: "Failed"
-                        else -> r.domain
-                    },
-                    color = when (r.healthy) {
-                        true -> Color(0xFF4CAF50)
-                        false -> MaterialTheme.colorScheme.error
-                        null -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    fontSize = 11.sp,
-                )
             }
-        }
+
+            // Provider rows
+            results.forEach { r ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.4f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    when (r.healthy) {
+                        true -> Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
+                        false -> Icon(Icons.Default.Error, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        null -> if (testing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Help, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(r.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        when {
+                            r.healthy == true && r.ms != null -> "${r.ms} ms"
+                            r.healthy == false -> r.error ?: "Failed"
+                            else -> r.domain
+                        },
+                        color = when (r.healthy) {
+                            true -> Color(0xFF4CAF50)
+                            false -> MaterialTheme.colorScheme.error
+                            null -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        fontSize = 11.sp,
+                    )
+                }
+            }
 
         Spacer(Modifier.height(4.dp))
         OutlinedButton(
@@ -918,6 +936,107 @@ private fun formatBytes(bytes: Long): String {
     return if (mb >= 1024.0) "%.2f GB".format(mb / 1024.0) else "%.1f MB".format(mb)
 }
 
+private data class SettingsGroup(val title: String, val sections: List<String>)
+
+private val settingsGroups = listOf(
+    SettingsGroup("General", listOf("Account", "Profiles")),
+    SettingsGroup("Playback", listOf("Streaming", "Subtitle Settings")),
+    SettingsGroup("Appearance", listOf("Appearance")),
+    SettingsGroup("Downloads", listOf("Download Settings")),
+    SettingsGroup("Services", listOf("Streaming Services", "Provider Health")),
+    SettingsGroup("System", listOf("Updates", "About")),
+)
+
+private fun sectionSubtitle(name: String): String? = when (name) {
+    "Account" -> "Sign in and account status"
+    "Appearance" -> "Theme and display"
+    "Streaming" -> "Default playback quality"
+    "Subtitle Settings" -> "Captions and track language"
+    "Download Settings" -> "Offline downloads and storage"
+    "Streaming Services" -> "Sources and providers"
+    "Provider Health" -> "Check provider status"
+    "Profiles" -> "Switch and manage profiles"
+    "Updates" -> "Version and updates"
+    "About" -> "App info and credits"
+    else -> null
+}
+
+/** Segmented group shape: outer corners rounded, inner corners tight. */
+private fun connectedSettingsShape(first: Boolean, last: Boolean, outer: Dp = 20.dp, inner: Dp = 5.dp) =
+    RoundedCornerShape(
+        topStart = if (first) outer else inner,
+        topEnd = if (first) outer else inner,
+        bottomStart = if (last) outer else inner,
+        bottomEnd = if (last) outer else inner,
+    )
+
+@Composable
+private fun SettingsNavItem(
+    name: String,
+    selected: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+) {
+    val background by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainer,
+        label = "settingsNavItem",
+    )
+    val shape = connectedSettingsShape(first, last)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(background)
+            .appClickable(cornerRadius = if (first || last) 20.dp else 5.dp) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                settingsIcon(name),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            sectionSubtitle(name)?.let { subtitle ->
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private fun settingsIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector = when (name) {
+    "Account" -> Icons.Default.CloudDone
+    "Appearance" -> Icons.Default.DarkMode
+    "Streaming" -> Icons.Default.Tv
+    "Subtitle Settings" -> Icons.Default.Subtitles
+    "Download Settings" -> Icons.Default.Download
+    "Streaming Services" -> Icons.Default.Tv
+    "Provider Health" -> Icons.Default.HealthAndSafety
+    "Profiles" -> Icons.Default.Person
+    "Updates" -> Icons.Default.Refresh
+    "About" -> Icons.Default.Info
+    else -> Icons.Default.Info
+}
+
 @Composable
 private fun SettingSection(
     title: String,
@@ -927,7 +1046,8 @@ private fun SettingSection(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -942,7 +1062,7 @@ private fun SettingSection(
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AppSpacing.sm))
         content()
     }
 }

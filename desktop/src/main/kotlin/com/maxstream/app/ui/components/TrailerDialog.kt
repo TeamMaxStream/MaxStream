@@ -55,6 +55,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.maxstream.app.data.model.Trailer
 import com.maxstream.app.player.PlayerController
 import com.maxstream.app.player.VideoFrame
+import com.maxstream.app.player.YtDlp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -84,12 +85,14 @@ fun TrailerDialog(
     // then stall forever on a paused black frame. The android_vr client hands
     // back a plain progressive MP4 that serves 206 to libmpv.
     val controller = remember {
-        PlayerController(
-            extraOptions = mapOf(
-                "ytdl" to "yes",
-                "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr",
-            ),
+        val opts = mutableMapOf(
+            "ytdl" to "yes",
+            "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr",
         )
+        YtDlp.path()?.let { path ->
+            opts["script-opts"] = "ytdl_hook-ytdl_path=$path"
+        }
+        PlayerController(extraOptions = opts)
     }
 
     var loadError by remember { mutableStateOf<String?>(null) }

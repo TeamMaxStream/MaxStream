@@ -89,15 +89,15 @@ fun PosterCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     val showRating = item.rating > 0.0
     val scale by animateFloatAsState(
-        targetValue = if (hovered) 1.06f else 1f,
+        targetValue = if (hovered) 1.04f else 1f,
         animationSpec = tween(durationMillis = 180),
         label = "posterScale",
     )
     val elevationDp by animateFloatAsState(
-        targetValue = if (hovered) 10f else 0f,
+        targetValue = if (hovered) 8f else 0f,
         animationSpec = tween(durationMillis = 180),
         label = "posterElevation",
     )
@@ -113,7 +113,7 @@ fun PosterCard(
             // border/shadow isn't painted under the next card.
             .zIndex(if (hovered) 1f else 0f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .appFocusRing(cornerRadius = 8.dp),
+            .appFocusRing(cornerRadius = 12.dp),
     ) {
         Box(
             Modifier
@@ -140,7 +140,7 @@ fun PosterCard(
                 )
             } ?: Text(
                 item.title.firstOrNull()?.toString().orEmpty(),
-                fontSize = 36.sp,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White.copy(alpha = 0.85f),
             )
@@ -148,35 +148,35 @@ fun PosterCard(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    .padding(6.dp)
                     .background(
                         if (item.mediaType == "tv") AppColors.seriesBadge.copy(alpha = 0.92f)
                         else Color.Black.copy(alpha = 0.65f),
-                        RoundedCornerShape(4.dp),
+                        RoundedCornerShape(3.dp),
                     )
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
             ) {
                 Text(
                     if (item.mediaType == "tv") "SERIES" else "MOVIE",
                     color = Color.White,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = 0.5.sp,
                 )
             }
             if (showRating) {
                 Box(
-                    Modifier.align(Alignment.TopStart).padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    Modifier.align(Alignment.TopStart).padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Star, null, tint = AppColors.ratingGold, modifier = Modifier.size(12.dp))
-                        Spacer(Modifier.width(3.dp))
+                        Icon(Icons.Default.Star, null, tint = AppColors.ratingGold, modifier = Modifier.size(11.dp))
+                        Spacer(Modifier.width(2.dp))
                         Text(
                             "%.1f".format(item.rating),
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -211,7 +211,7 @@ fun PosterCard(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
         Text(
             item.title,
             color = MaterialTheme.colorScheme.onSurface,
@@ -220,7 +220,7 @@ fun PosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
             buildList {
                 add(item.typeLabel)
@@ -228,7 +228,7 @@ fun PosterCard(
                 addAll(item.genres.take(2))
             }.filter { it.isNotBlank() }.joinToString("  •  "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -362,7 +362,7 @@ fun SectionRail(
                 )
             }
         }
-        Spacer(Modifier.height(AppSpacing.md))
+        Spacer(Modifier.height(AppSpacing.sm))
     }
 }
 
@@ -376,7 +376,7 @@ fun HeroCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(12.dp)
     val scale by animateFloatAsState(
         targetValue = if (hovered) 1.015f else 1f,
         animationSpec = tween(200),
@@ -386,7 +386,7 @@ fun HeroCard(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(260.dp)
+            .height(240.dp)
             .padding(horizontal = AppSpacing.gutter)
             .graphicsLayer {
                 scaleX = scale
@@ -396,10 +396,10 @@ fun HeroCard(
         Box(
             Modifier
                 .fillMaxSize()
-                .shadow(if (hovered) 14.dp else 4.dp, shape, clip = false)
+                .shadow(if (hovered) 12.dp else 3.dp, shape, clip = false)
                 .clip(shape)
                 .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
-                .appFocusRing(cornerRadius = 16.dp)
+                .appFocusRing(cornerRadius = 12.dp)
                 .background(posterBrush(item)),
         ) {
             item.backdropUrl?.let { url ->
@@ -415,16 +415,16 @@ fun HeroCard(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
             )
             Column(
-                Modifier.align(Alignment.BottomStart).padding(22.dp).fillMaxWidth(),
+                Modifier.align(Alignment.BottomStart).padding(18.dp).fillMaxWidth(),
             ) {
                 Text(
                     "FEATURED",
-                    fontSize = 11.sp,
-                    letterSpacing = 2.sp,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.8.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     item.title,
                     style = MaterialTheme.typography.headlineMedium,
@@ -433,7 +433,7 @@ fun HeroCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     if (item.rating > 0.0) {
                         "${item.typeLabel}  •  %.1f  •  %s".format(item.rating, item.displayYear)
@@ -443,13 +443,13 @@ fun HeroCard(
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 13.sp,
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Row {
                     TextButton(
                         onClick = onPlay,
                         modifier = Modifier.background(
                             MaterialTheme.colorScheme.primary,
-                            RoundedCornerShape(8.dp),
+                            RoundedCornerShape(12.dp),
                         ),
                     ) {
                         Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))

@@ -91,7 +91,7 @@ fun RotatingHero(
     Box(
         modifier
             .fillMaxWidth()
-            .height(340.dp)
+            .height(540.dp)
             .onPointerEvent(PointerEventType.Enter) { hovered = true }
             .onPointerEvent(PointerEventType.Exit) { hovered = false }
             .onGloballyPositioned { coords ->
@@ -144,8 +144,8 @@ fun RotatingHero(
         Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = AppSpacing.xl, end = AppSpacing.xl, bottom = 42.dp)
-                .fillMaxWidth(0.62f),
+                .padding(start = AppSpacing.lg, end = AppSpacing.lg, bottom = 36.dp)
+                .fillMaxWidth(0.7f),
         ) {
             Text(
                 "FEATURED",
@@ -199,31 +199,31 @@ fun RotatingHero(
                 }
             }
             if (current.overview.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(AppSpacing.sm))
                 Text(
                     current.overview,
                     color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val playInteraction = remember { MutableInteractionSource() }
                 val playHovered by playInteraction.collectIsHoveredAsState()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(
                             if (playHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
                             else MaterialTheme.colorScheme.primary,
                         )
                         .clickable(interactionSource = playInteraction, indication = null) { onPlay(current) }
-                        .appFocusRing(cornerRadius = 8.dp, ringColor = Color.White)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .appFocusRing(cornerRadius = 12.dp, ringColor = Color.White)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Icon(
                         Icons.Default.PlayArrow,
@@ -244,14 +244,14 @@ fun RotatingHero(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(
                             if (infoHovered) Color.White.copy(alpha = 0.22f)
                             else Color.Black.copy(alpha = 0.45f),
                         )
                         .clickable(interactionSource = infoInteraction, indication = null) { onOpen(current) }
-                        .appFocusRing(cornerRadius = 8.dp, ringColor = Color.White)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .appFocusRing(cornerRadius = 12.dp, ringColor = Color.White)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Icon(
                         Icons.Default.Info,
@@ -270,7 +270,7 @@ fun RotatingHero(
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp)
+                .padding(bottom = 12.dp)
                 .fillMaxWidth(),
         ) {
             items.forEachIndexed { i, item ->
@@ -278,14 +278,14 @@ fun RotatingHero(
                 Box(
                     Modifier
                         .padding(horizontal = 3.dp)
-                        .width(if (active) 22.dp else 7.dp)
-                        .height(7.dp)
+                        .width(if (active) 18.dp else 6.dp)
+                        .height(6.dp)
                         .semantics { contentDescription = "Show ${item.title}" }
-                        .appClickable(cornerRadius = 4.dp) { index = i }
+                        .appClickable(cornerRadius = 3.dp) { index = i }
                         .background(
                             if (active) MaterialTheme.colorScheme.primary
                             else Color.White.copy(alpha = 0.35f),
-                            RoundedCornerShape(4.dp),
+                            RoundedCornerShape(3.dp),
                         ),
                 )
             }

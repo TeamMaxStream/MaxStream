@@ -1,6 +1,7 @@
 package com.maxstream.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -76,6 +79,7 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.WindowPlacement
@@ -378,7 +382,7 @@ private fun MainShell(
             )
             return@Box
         }
-        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             NavRail(
                 current = route,
                 onSelectRoot = {
@@ -527,14 +531,20 @@ private fun NavRail(
     onToggleTheme: (Boolean) -> Unit,
     onSwitchProfile: () -> Unit,
 ) {
-    val items = listOf(
-        RailItem("Home", Icons.Default.Home, AppRoute.Home),
-        RailItem("Movies", Icons.Default.Movie, AppRoute.Movies()),
-        RailItem("Series", Icons.Default.LiveTv, AppRoute.Series()),
-        RailItem("Watchlist", Icons.Default.Bookmark, AppRoute.Watchlist),
-        RailItem("Downloads", Icons.Default.Download, AppRoute.Downloads),
-        RailItem("History", Icons.Default.History, AppRoute.History),
-        RailItem("Settings", Icons.Default.Settings, AppRoute.Settings),
+    val itemGroups = listOf(
+        "Browse" to listOf(
+            RailItem("Home", Icons.Default.Home, AppRoute.Home),
+            RailItem("Movies", Icons.Default.Movie, AppRoute.Movies()),
+            RailItem("Series", Icons.Default.LiveTv, AppRoute.Series()),
+        ),
+        "Library" to listOf(
+            RailItem("Watchlist", Icons.Default.Bookmark, AppRoute.Watchlist),
+            RailItem("Downloads", Icons.Default.Download, AppRoute.Downloads),
+            RailItem("History", Icons.Default.History, AppRoute.History),
+        ),
+        "More" to listOf(
+            RailItem("Settings", Icons.Default.Settings, AppRoute.Settings),
+        ),
     )
     // Hover expands labels; chevron can pin the expanded state open.
     var pinnedExpanded by remember { mutableStateOf(false) }
@@ -542,7 +552,7 @@ private fun NavRail(
     val expanded = pinnedExpanded || railHovered
 
     val railWidth by animateDpAsState(
-        targetValue = if (expanded) 232.dp else 76.dp,
+        targetValue = if (expanded) 232.dp else 80.dp,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "railWidth",
     )
@@ -560,8 +570,8 @@ private fun NavRail(
             .fillMaxHeight()
             .onPointerEvent(PointerEventType.Enter) { railHovered = true }
             .onPointerEvent(PointerEventType.Exit) { railHovered = false }
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(vertical = 12.dp),
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(vertical = 16.dp),
     ) {
         // Header: centered mark when collapsed; logo + title + pin when open.
         Row(
@@ -621,120 +631,172 @@ private fun NavRail(
 
         Spacer(Modifier.height(8.dp))
 
-        items.forEach { item ->
-            val selected = selectedRoute == item.route
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else Color.Transparent,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .appClickable { onSelectRoot(item.route) }
-                    .then(
-                        if (expanded) Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                        else Modifier.padding(vertical = 12.dp),
+        // Grouped navigation: headings in the primary color, rows as
+        // connected segmented surfaces (outer 20dp, inner 5dp), with a
+        // secondary-container highlight on the selected row.
+        itemGroups.forEachIndexed { groupIndex, (groupTitle, groupItems) ->
+            if (expanded) {
+                Text(
+                    groupTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(
+                        start = 24.dp,
+                        top = if (groupIndex == 0) 0.dp else 16.dp,
+                        bottom = 8.dp,
                     ),
-            ) {
-                if (selected) {
-                    // Red accent bar on the left of the selected rail item.
-                    Box(
-                        Modifier
-                            .width(3.dp)
-                            .height(18.dp)
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Icon(
-                    item.icon,
-                    contentDescription = item.label,
-                    tint = if (selected) MaterialTheme.colorScheme.primary
-                           else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
                 )
-                if (expanded) {
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        item.label,
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                    )
-                }
+            } else if (groupIndex > 0) {
+                Spacer(Modifier.height(12.dp))
+            }
+            groupItems.forEachIndexed { index, item ->
+                RailRow(
+                    item = item,
+                    selected = selectedRoute == item.route,
+                    first = index == 0,
+                    last = index == groupItems.lastIndex,
+                    expanded = expanded,
+                    onClick = { onSelectRoot(item.route) },
+                )
+                if (index != groupItems.lastIndex) Spacer(Modifier.height(4.dp))
             }
         }
 
         Spacer(Modifier.weight(1f))
 
-        // Theme toggle is always visible (collapsed: icon-only row).
+        Spacer(Modifier.height(8.dp))
+        // Theme toggle row — same segmented surface treatment as nav rows.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .appClickable { onToggleTheme(!useDarkTheme) }
-                .padding(horizontal = if (expanded) 22.dp else 0.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp)
+                .heightIn(min = if (expanded) 56.dp else 48.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .appClickable(cornerRadius = 20.dp) { onToggleTheme(!useDarkTheme) }
+                .padding(horizontal = if (expanded) 16.dp else 0.dp, vertical = 12.dp),
         ) {
-            Icon(
-                if (useDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                contentDescription = "Toggle theme",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    if (useDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                    contentDescription = "Toggle theme",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
             if (expanded) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(16.dp))
                 Text(
                     if (useDarkTheme) "Light mode" else "Dark mode",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
 
-        // Footer: profile chip (click → switch profile) with palette avatar.
+        Spacer(Modifier.height(4.dp))
+        // Footer: profile row (click → switch profile) with palette avatar.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .appClickable { onSwitchProfile() }
-                .padding(horizontal = if (expanded) 12.dp else 0.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp)
+                .heightIn(min = if (expanded) 64.dp else 56.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .appClickable(cornerRadius = 20.dp) { onSwitchProfile() }
+                .padding(horizontal = if (expanded) 16.dp else 0.dp, vertical = 12.dp),
         ) {
             val avatarColor = profileColor(profile?.colorIndex ?: 0)
             Box(
                 Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .background(avatarColor, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
             if (expanded) {
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         profile?.name ?: if (user != null) "You" else "Guest",
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (profile != null) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         if (user != null) user.email else "Switch profile",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        }
+    }
+}
+
+/** Segmented group shape for sidebar rows: outer 20dp, inner 5dp. */
+private fun connectedRailShape(first: Boolean, last: Boolean, outer: Dp = 20.dp, inner: Dp = 5.dp) =
+    RoundedCornerShape(
+        topStart = if (first) outer else inner,
+        topEnd = if (first) outer else inner,
+        bottomStart = if (last) outer else inner,
+        bottomEnd = if (last) outer else inner,
+    )
+
+@Composable
+private fun RailRow(
+    item: RailItem,
+    selected: Boolean,
+    first: Boolean,
+    last: Boolean,
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
+    val background by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainer,
+        label = "railRowBackground",
+    )
+    val shape = if (expanded) connectedRailShape(first, last) else RoundedCornerShape(20.dp)
+    val radius = if (expanded && !first && !last) 5.dp else 20.dp
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .heightIn(min = if (expanded) 64.dp else 56.dp)
+            .clip(shape)
+            .background(background)
+            .appClickable(cornerRadius = radius) { onClick() }
+            .padding(horizontal = if (expanded) 16.dp else 0.dp, vertical = 12.dp),
+    ) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                item.icon,
+                contentDescription = item.label,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.width(16.dp))
+            Text(
+                item.label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
         }
     }
 }

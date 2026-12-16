@@ -54,12 +54,12 @@ val LocalSearchActive = staticCompositionLocalOf { false }
  */
 @Composable
 fun appScrollbarStyle(): ScrollbarStyle = ScrollbarStyle(
-    minimalHeight = 48.dp,
-    thickness = 8.dp,
+    minimalHeight = 40.dp,
+    thickness = 6.dp,
     shape = MaterialTheme.shapes.extraSmall,
-    hoverDurationMillis = 220,
-    unhoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
-    hoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.60f),
+    hoverDurationMillis = 180,
+    unhoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
+    hoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
 )
 
 /** Right-edge scrollbar for any scroll adapter, themed via [appScrollbarStyle]. */
@@ -182,8 +182,8 @@ private fun scrollKeys(state: ScrollState, scope: CoroutineScope, event: KeyEven
     if (event.type != KeyEventType.KeyDown) return false
     val page = state.viewportSize * 0.9f
     val delta = when (event.key) {
-        Key.DirectionDown -> 120f
-        Key.DirectionUp -> -120f
+        Key.DirectionDown -> 96f
+        Key.DirectionUp -> -96f
         Key.PageDown -> page
         Key.PageUp -> -page
         Key.Home, Key.MoveHome -> -1_000_000f
@@ -212,8 +212,8 @@ private fun gridKeys(state: LazyGridState, scope: CoroutineScope, event: KeyEven
         else -> Unit
     }
     val delta = when (event.key) {
-        Key.DirectionDown -> 120f
-        Key.DirectionUp -> -120f
+        Key.DirectionDown -> 96f
+        Key.DirectionUp -> -96f
         Key.PageDown -> page
         Key.PageUp -> -page
         else -> return false
@@ -240,8 +240,8 @@ private fun gridKeys(state: LazyListState, scope: CoroutineScope, event: KeyEven
         else -> Unit
     }
     val delta = when (event.key) {
-        Key.DirectionDown -> 120f
-        Key.DirectionUp -> -120f
+        Key.DirectionDown -> 96f
+        Key.DirectionUp -> -96f
         Key.PageDown -> page
         Key.PageUp -> -page
         else -> return false

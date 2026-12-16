@@ -55,9 +55,9 @@ fun EmptyState(
                     icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(44.dp),
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
             }
             Text(
                 title,
@@ -65,7 +65,7 @@ fun EmptyState(
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 message,
                 style = MaterialTheme.typography.bodySmall,
@@ -113,10 +113,10 @@ fun ErrorState(
                 textAlign = TextAlign.Center,
             )
             if (onRetry != null) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Button(onClick = onRetry) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(retryLabel)
                 }
             }
@@ -148,9 +148,9 @@ fun SkeletonBox(
 fun SkeletonRail(modifier: Modifier = Modifier) {
     Column(modifier) {
         SkeletonBox(width = 160.dp, height = 18.dp)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         androidx.compose.foundation.layout.Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 132x220 + text block ≈ a real poster card (was 196 → layout jump).
             repeat(6) {
