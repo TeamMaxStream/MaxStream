@@ -209,12 +209,15 @@ class StreamExtractor(private val context: Context) {
         val url: String,
         val isDefault: Boolean = false,
         val source: String = "",
+        /** BCP-47-ish tag from the provider ("en", "es", "English", …) or blank. */
+        val language: String = "",
     ) {
         fun toMap(): Map<String, Any> = mapOf(
             "label" to label,
             "url" to url,
             "default" to isDefault,
             "source" to source,
+            "language" to language,
         )
     }
 
