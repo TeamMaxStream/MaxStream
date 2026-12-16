@@ -179,9 +179,13 @@ class TmdbClient {
 
         val videos = root.optJSONObject("videos")?.optJSONArray("results")
         val trailers = videos?.let { arr ->
-            (0 until arr.length())
+            // Match mobile: prefer the first official Trailer (type == "Trailer")
+            // over Teasers, keeping the original TMDB ordering within each group.
+            val items = (0 until arr.length())
                 .map { i -> arr.getJSONObject(i) }
                 .filter { it.optString("site").equals("YouTube", true) && it.optString("type") in setOf("Trailer", "Teaser") }
+            (items.filter { it.optString("type").equals("Trailer", true) } +
+                items.filter { !it.optString("type").equals("Trailer", true) })
                 .take(2)
                 .map { Trailer(it.optString("name"), it.optString("site"), it.optString("key")) }
         } ?: emptyList()

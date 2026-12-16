@@ -31,8 +31,17 @@ if (keystoreFile.exists()) {
 }
 
 // Injected from CI (`-PTMDB_API_KEY=...` or env TMDB_API_KEY); never committed.
+val localTmdbKey: String = run {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) {
+        val p = Properties()
+        f.inputStream().use { p.load(it) }
+        p.getProperty("TMDB_API_KEY")?.takeIf { it.isNotBlank() }
+    } else null
+} ?: ""
 val tmdbApiKey = providers.gradleProperty("TMDB_API_KEY")
     .orElse(providers.environmentVariable("TMDB_API_KEY"))
+    .orElse(localTmdbKey)
     .orElse("")
     .get()
 if (tmdbApiKey.isBlank()) {

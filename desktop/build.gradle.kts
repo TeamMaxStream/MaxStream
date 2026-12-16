@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.io.File
 import java.io.IOException
+import java.util.Properties
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.zip.ZipFile
@@ -175,8 +176,20 @@ fun downloadMpvArchive(url: String, destination: File) {
 
 // Build-time secrets. Supplied by CI (-PTMDB_API_KEY=... or env TMDB_API_KEY),
 // or a local gradle.properties / environment. Never committed.
+val localTmdbKey: String = run {
+    val candidates = listOf(
+        project.rootDir.resolve("local.properties"),
+        file("../local.properties"),
+    )
+    candidates.firstOrNull { it.exists() }?.let { f ->
+        val p = Properties()
+        f.inputStream().use { p.load(it) }
+        p.getProperty("TMDB_API_KEY")
+    }?.takeIf { !it.isNullOrBlank() } ?: ""
+}
 val tmdbApiKeyProvider = providers.gradleProperty("TMDB_API_KEY")
     .orElse(providers.environmentVariable("TMDB_API_KEY"))
+    .orElse(localTmdbKey)
 val secretsRoot = layout.buildDirectory.dir("generated/secrets")
 kotlin.sourceSets["main"].kotlin.srcDir(secretsRoot)
 
