@@ -363,7 +363,13 @@ fun PlayerScreen(
         if (next >= 0) {
             failureAttempts++
             failureNotice = StreamFailureNotice(dead.server, reason, streams[next].server)
+            // Show a spinner while the next working server is being picked/started.
+            loading = true
             playStream(next)
+            scope.launch {
+                delay(1500)
+                loading = false
+            }
         } else {
             failureNotice = StreamFailureNotice(dead.server, reason, null)
         }
@@ -1335,7 +1341,7 @@ fun PlayerScreen(
                     CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "Finding streams…",
+                        if (failureNotice != null) "Switching to next server…" else "Finding streams…",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,

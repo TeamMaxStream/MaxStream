@@ -3647,6 +3647,30 @@ class StreamExtractor(private val context: Context) {
             }
             require(options.isNotEmpty()) { "Nimbus returned no playable MP4 streams" }
             val qualities = options.sortedByDescending { it.height }
+            // Fetch caption tracks from the download endpoint (the play endpoint
+            // does not carry subtitles).
+            val captions = runCatching {
+                val downloadUrl = "$NIMBUS_API/wefeed-h5api-bff/subject/download" +
+                    "?subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath"
+                getJson(
+                    downloadUrl,
+                    mapOf(
+                        "Accept" to "application/json",
+                        "Referer" to "$NIMBUS_SITE/detail/$detailPath",
+                        "X-Request-Lang" to "en",
+                        "X-Client-Info" to "{\"timezone\":\"UTC\"}",
+                    ),
+                ).optJSONObject("data")?.optJSONArray("captions") ?: JSONArray()
+            }.getOrDefault(JSONArray())
+            val subtitles = buildList {
+                for (i in 0 until captions.length()) {
+                    val c = captions.optJSONObject(i) ?: continue
+                    val url = c.optString("url")
+                    if (url.isBlank()) continue
+                    val label = c.optString("lanName").ifBlank { c.optString("lan").ifBlank { "Subtitle" } }
+                    add(SubtitleOption(label, url, language = c.optString("lan"), source = name))
+                }
+            }
             // The CDN rejects any other Referer with HTTP 429/403.
             val playbackHeaders = refererHeaders("$NIMBUS_SITE/")
             Log.d(tag, "Nimbus resolved ${qualities.first().label} (${qualities.size} qualities) for $detailPath")
@@ -3657,6 +3681,7 @@ class StreamExtractor(private val context: Context) {
                     type = "direct_video",
                     headers = playbackHeaders,
                     qualities = qualities,
+                    subtitles = subtitles,
                     method = "Nimbus",
                 ),
             )
