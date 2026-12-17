@@ -715,6 +715,7 @@ fun DetailsScreen(
     trailerToShow?.let { trailer ->
         TrailerDialog(
             trailer = trailer,
+            title = item.title,
             onDismiss = { trailerToShow = null },
         )
     }

@@ -27,6 +27,38 @@ object YtDlp {
     @Volatile
     private var resolved: Boolean = false
 
+    /**
+     * Resolves a YouTube watch URL to a direct, playable media URL using yt-dlp.
+     * Tries several player clients in order and returns the first URL that
+     * yt-dlp prints, or null if every client failed.
+     */
+    fun resolve(youtubeUrl: String, ytDlpPath: String? = null): String? {
+        val bin = ytDlpPath ?: path() ?: return null
+        val clients = listOf("android_vr", "web", "ios", "tv")
+        for (client in clients) {
+            val resolved = runCatching {
+                val pb = ProcessBuilder(
+                    bin,
+                    "-g",
+                    "-f",
+                    "best[ext=mp4]/best",
+                    "--no-warnings",
+                    "--extractor-args",
+                    "youtube:player_client=$client",
+                    youtubeUrl,
+                )
+                pb.redirectErrorStream(true)
+                val proc = pb.start()
+                val output = proc.inputStream.bufferedReader().readText()
+                proc.waitFor()
+                if (proc.exitValue() != 0) return@runCatching null
+                output.lines().firstOrNull { it.startsWith("http") }?.trim()
+            }.getOrNull()
+            if (!resolved.isNullOrBlank()) return resolved
+        }
+        return null
+    }
+
     /** Returns an absolute path to a usable yt-dlp, downloading one if needed. */
     fun path(): String? {
         if (resolved) return cached

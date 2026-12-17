@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,6 +77,7 @@ import java.net.URI
 @Composable
 fun TrailerDialog(
     trailer: Trailer,
+    title: String? = null,
     onDismiss: () -> Unit,
 ) {
     // Dedicated controller with ytdl enabled — isolated from the main session.
@@ -92,12 +94,14 @@ fun TrailerDialog(
         PlayerController(
             extraOptions = mapOf(
                 "ytdl" to "yes",
-                "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr",
+                "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr,web,ios,tv",
             ),
         )
     }
 
     var loadError by remember { mutableStateOf<String?>(null) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var playMode by remember { mutableIntStateOf(0) } // 0 = direct (yt-dlp), 1 = ytdl hook
     var buffering by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(0f) }
@@ -107,30 +111,35 @@ fun TrailerDialog(
     // YtDlp.path() may block to download yt-dlp on first call, so the entire
     // launch runs on IO. The script-opts property is set on the controller
     // *before* play() so mpv picks up the yt-dlp path before it hooks ytdl.
-    LaunchedEffect(trailer.watchUrl) {
+    LaunchedEffect(trailer.watchUrl, retryToken, playMode) {
         buffering = true
         loadError = null
         eof = false
         withContext(Dispatchers.IO) {
             val ytDlpPath = runCatching { YtDlp.path() }.getOrNull()
             runCatching {
-                // Apply the resolved yt-dlp path now that we're off the main
-                // thread. PlayerController.play() triggers mpv_initialize
-                // internally the first time it is called, so script-opts set
-                // via extraOptions reach mpv before the ytdl hook runs.
-                if (ytDlpPath != null) {
+                if (ytDlpPath != null && playMode == 1) {
                     controller.setScriptOpts("ytdl_hook-ytdl_path=$ytDlpPath")
                 }
-                controller.play(
-                    url = trailer.watchUrl,
-                    referer = null,
-                    // No forced UA: a bare "Mozilla/5.0" overrode the complete
-                    // one yt-dlp sets for the googlevideo request.
-                    userAgent = null,
-                    origin = null,
-                )
+                val directUrl = if (playMode == 0 && ytDlpPath != null) {
+                    YtDlp.resolve(trailer.watchUrl, ytDlpPath)
+                } else null
+                if (directUrl != null) {
+                    controller.play(
+                        url = directUrl,
+                        referer = "https://www.youtube.com/",
+                        userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                        origin = "https://www.youtube.com",
+                    )
+                } else {
+                    controller.play(
+                        url = trailer.watchUrl,
+                        referer = null,
+                        userAgent = null,
+                        origin = null,
+                    )
+                }
             }.onFailure { e ->
-                // ytdl not available or URL rejected — surface a friendly message.
                 withContext(Dispatchers.Main) {
                     loadError = "Could not load trailer: ${e.message?.take(120)}"
                     buffering = false
@@ -147,18 +156,27 @@ fun TrailerDialog(
             playing = runCatching { controller.isPlaying }.getOrDefault(false)
             eof = runCatching { controller.eofReached() }.getOrDefault(false)
             if (hasMedia && playing) buffering = false
-            // Nothing at all after 25s means yt-dlp or the CDN failed silently;
-            // surface it instead of leaving a spinner over a black frame.
+            // Nothing at all after 25s: try the other method once, then give up.
             if (buffering && loadError == null &&
                 runCatching { controller.time() }.getOrDefault(0L) == 0L &&
                 System.currentTimeMillis() - startedAt > 25_000L
             ) {
-                buffering = false
-                loadError = "The trailer did not start. YouTube may be blocked or yt-dlp is missing."
+                if (playMode == 0) {
+                    playMode = 1
+                    retryToken++
+                } else {
+                    buffering = false
+                    loadError = "The trailer did not start. YouTube may be blocked or yt-dlp is missing."
+                }
             }
             runCatching { controller.consumePlaybackError() }.getOrNull()?.let { error ->
-                buffering = false
-                loadError = "Could not load trailer: $error"
+                if (playMode == 0) {
+                    playMode = 1
+                    retryToken++
+                } else {
+                    buffering = false
+                    loadError = "Could not load trailer: $error"
+                }
             }
             val length = runCatching { controller.length() }.getOrDefault(0L)
             val pos = runCatching { controller.time() }.getOrDefault(0L)
@@ -192,13 +210,21 @@ fun TrailerDialog(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    Text(
-                        trailer.name,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            (title ?: trailer.name).ifBlank { "Trailer" },
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        )
+                        if (title != null && trailer.name.isNotBlank() && !trailer.name.equals(title, true)) {
+                            Text(
+                                trailer.name,
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, "Close", tint = Color.White.copy(alpha = 0.7f))
                     }
@@ -228,18 +254,30 @@ fun TrailerDialog(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 Spacer(Modifier.height(16.dp))
-                                TextButton(onClick = {
-                                    runCatching { Desktop.getDesktop().browse(URI(trailer.watchUrl)) }
-                                    onDismiss()
-                                }) {
-                                    Icon(
-                                        Icons.Default.OpenInBrowser,
-                                        null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Open in browser", color = MaterialTheme.colorScheme.primary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { playMode = 0; retryToken++ }) {
+                                        Icon(
+                                            Icons.Default.Replay,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Retry", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { Desktop.getDesktop().browse(URI(trailer.watchUrl)) }
+                                        onDismiss()
+                                    }) {
+                                        Icon(
+                                            Icons.Default.OpenInBrowser,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Open in browser", color = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
                             }
                         }
