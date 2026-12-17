@@ -1,4 +1,4 @@
-package com.maxstream.app.ui.screens
+﻿package com.maxstream.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -244,6 +244,11 @@ fun PlayerScreen(
     // automatic switch to the next resolved server (mobile does the same).
     var failureNotice by remember { mutableStateOf<StreamFailureNotice?>(null) }
     var failureAttempts by remember { mutableIntStateOf(0) }
+    var recoveringPlayback by remember { mutableStateOf(false) }
+    var applyServerListFn by remember { mutableStateOf<(List<ResolvedStream>, List<FailedServer>) -> Unit>( { _, _ -> } ) }
+    // Filled in once handlePlaybackFailure is defined below; lets playUrl hop
+    // servers even when mpv rejects a stream up front.
+    var failoverHandler by remember { mutableStateOf<(String) -> Unit>({}) }
 
     val playUrl: (String, ResolvedStream) -> Unit = playUrl@{ url, stream ->
         // Quality/server switches keep the live position; only a fresh start
@@ -266,9 +271,13 @@ fun PlayerScreen(
             )
         }
         if (started.isFailure) {
-            error = "Playback engine could not start: " +
-                (started.exceptionOrNull()?.message ?: "unknown libmpv error")
-            loading = false
+            val reason = started.exceptionOrNull()?.message ?: "unknown libmpv error"
+            if (streams.isNotEmpty() && selectedIndex in streams.indices && failoverHandler != {}) {
+                failoverHandler("Playback engine could not start: $reason")
+            } else {
+                error = "Playback engine could not start: $reason"
+                loading = false
+            }
             return@playUrl
         }
         positionMs = 0L
@@ -355,26 +364,68 @@ fun PlayerScreen(
      * next resolved server at the same position instead of stopping playback.
      */
     fun handlePlaybackFailure(reason: String) {
+        if (recoveringPlayback) return
         val deadIndex = selectedIndex
         val dead = streams.getOrNull(deadIndex) ?: return
+        recoveringPlayback = true
         failedServers = failedServers.filterNot { it.name.equals(dead.server, ignoreCase = true) } +
             FailedServer(dead.server, reason)
-        val next = if (failureAttempts < MAX_FAILOVERS) nextPlayableIndex(deadIndex) else -1
-        if (next >= 0) {
-            failureAttempts++
-            failureNotice = StreamFailureNotice(dead.server, reason, streams[next].server)
-            // Show a spinner while the next working server is being picked/started.
+        // loading is set inside the coroutine so the spinner shows immediately.
+        scope.launch {
             loading = true
-            playStream(next)
-            scope.launch {
-                delay(1500)
-                loading = false
+            try {
+                // Stage 1: switch to an already-resolved server that has not
+                // failed yet (instant, like the TV player does).
+                var next = if (failureAttempts < MAX_FAILOVERS) nextPlayableIndex(deadIndex) else -1
+                // Stage 2: every resolved URL failed (often expired signed
+                // tokens, the VidLink case). Re-resolve fresh and retry,
+                // allowing the dead server back with a new URL.
+                if (next < 0) {
+                    val id = request.itemId
+                    val isMovie = request.mediaType == "movie"
+                    val season = currentSeason
+                    val episode = currentEpisode
+                    val title = request.title
+                    val maps = withContext(Dispatchers.IO) {
+                        runCatching {
+                            StreamResolver.resolveAll(id, isMovie, season, episode, title, fast = false)
+                        }.getOrDefault(emptyList())
+                    }
+                    if (maps.isNotEmpty()) {
+                        applyServerListFn(parseStreams(maps), parseFailedServers(maps))
+                        failedServers = failedServers.filterNot {
+                            it.name.equals(dead.server, ignoreCase = true)
+                        }
+                        if (failureAttempts < MAX_FAILOVERS) {
+                            next = nextPlayableIndex(deadIndex)
+                            if (next < 0 && streams.isNotEmpty()) {
+                                // Fall back to the first server that is not the
+                                // one that just died, if any.
+                                val alt = streams.indexOfFirst {
+                                    !it.server.equals(dead.server, ignoreCase = true)
+                                }
+                                next = if (alt >= 0) alt else if (streams.size > 1) 0 else -1
+                            }
+                        }
+                    }
+                }
+                if (next >= 0) {
+                    failureAttempts++
+                    failureNotice = StreamFailureNotice(dead.server, reason, streams[next].server)
+                    playStream(next)
+                    // Make sure mpv actually starts playing after the switch.
+                    runCatching { controller.playControl() }
+                } else {
+                    failureNotice = StreamFailureNotice(dead.server, reason, null)
+                    loading = false
+                }
+                revealControls()
+            } finally {
+                recoveringPlayback = false
             }
-        } else {
-            failureNotice = StreamFailureNotice(dead.server, reason, null)
         }
-        revealControls()
     }
+    failoverHandler = { r -> handlePlaybackFailure(r) }
 
     /**
      * Merges a freshly-resolved server list while keeping the currently
@@ -404,6 +455,7 @@ fun PlayerScreen(
             if (hasTracks && activeSubtitleUrl == null) applySubtitlesFor(playingStream)
         }
     }
+    applyServerListFn = { list, failed -> applyServerList(list, failed) }
 
     /** Picks an mpv audio track matching the chosen HLS rendition. */
     fun selectAudioTrack(track: ResolvedAudioTrack) {
@@ -512,6 +564,7 @@ fun PlayerScreen(
 
     fun playEpisode(season: Int, episode: Int) {
         if (isMovie) return
+        loading = true
         currentSeason = season
         currentEpisode = episode
         menuSeason = season
@@ -521,16 +574,32 @@ fun PlayerScreen(
     suspend fun playNextEpisode() {
         if (isMovie || autoAdvancing) return
         autoAdvancing = true
+        // Show loading immediately so there is no gap between the preview
+        // disappearing and the next episode's stream resolution starting.
+        loading = true
         // Drop the stale preview overlay immediately so it cannot keep showing
         // the previous "next episode" while the new one loads.
         showNextPreview = false
+        nextPreviewSeason = 0
+        nextPreviewEpisode = 0
         endedHandled = true
         try {
+            // Make sure the current season's episode list is available.
+            if (seasonEpisodes.isEmpty()) {
+                val eps = runCatching { repository.episodes(request.itemId, currentSeason) }.getOrDefault(emptyList())
+                if (eps.isNotEmpty()) {
+                    seasonEpisodes = eps
+                    menuEpisodesCache = menuEpisodesCache + (currentSeason to eps)
+                }
+            }
             val numbers = seasonEpisodes.map { it.number }.filter { it > 0 }
             val maxInSeason = numbers.maxOrNull()
             val nextSeason: Int
             val nextEpisode: Int
-            if (maxInSeason != null && currentEpisode >= maxInSeason) {
+            if (nextPreviewSeason > 0 && nextPreviewEpisode > 0) {
+                nextSeason = nextPreviewSeason
+                nextEpisode = nextPreviewEpisode
+            } else if (maxInSeason != null && currentEpisode >= maxInSeason) {
                 nextSeason = currentSeason + 1
                 nextEpisode = 1
             } else {
@@ -568,6 +637,7 @@ fun PlayerScreen(
         pendingSeekMs = -1L
         streams = emptyList()
         failedServers = emptyList()
+        failureAttempts = 0
         selectedIndex = -1
         selectedAudioLabel = null
         resolvingAll = true
@@ -752,10 +822,43 @@ fun PlayerScreen(
             if (positionMs <= 0L) positionMs = controller.time()
             lengthMs = controller.length()
             playing = controller.isPlaying
+            // If a spinner is up for a server switch or episode advance, clear
+            // it once mpv actually starts playing the new stream.
+            if (loading && playing && lengthMs > 0L) {
+                loading = false
+                if (failureNotice?.nextServer != null) failureNotice = null
+            }
+            // Auto-dismiss the server-failure dialog once the fallback plays.
+            if (failureNotice?.nextServer != null && !loading && playing && lengthMs > 0L) {
+                failureNotice = null
+            }
             // mpv reports a dead stream from its event thread; react once here.
+            // (No !loading guard: a hop that fails immediately must still chain
+            // to the next server instead of stalling on the spinner forever.)
             val playbackError = controller.consumePlaybackError()
-            if (playbackError != null && !offline && !loading && streams.isNotEmpty()) {
+            var handledFailure = false
+            if (playbackError != null && !offline && streams.isNotEmpty() && selectedIndex >= 0) {
                 handlePlaybackFailure(playbackError)
+                handledFailure = true
+            }
+            // mpv sometimes reports a normal EOF for a stream that died mid-way;
+            // treat an early EOF (well before the end) as a failure too.
+            if (!handledFailure && !offline && streams.isNotEmpty() && selectedIndex >= 0 && !loading) {
+                val ended = controller.eofReached()
+                if (ended && lengthMs > 0L && positionMs < lengthMs - 8_000L) {
+                    handlePlaybackFailure("unexpected end of stream")
+                    handledFailure = true
+                } else if (ended && lengthMs == 0L && controller.isIdle()) {
+                    handlePlaybackFailure("stream failed to start")
+                    handledFailure = true
+                }
+            }
+            // mpv went idle mid-stream without an end-file event (stall).
+            if (!handledFailure && !offline && streams.isNotEmpty() && selectedIndex >= 0 && !loading && !playing && controller.isIdle()) {
+                if (lengthMs > 0L && positionMs < lengthMs - 8_000L) {
+                    handlePlaybackFailure("stream stalled")
+                    handledFailure = true
+                }
             }
             // Surviving a few seconds proves the fallback stream is healthy.
             if (failureAttempts > 0 && positionMs > 5_000L) failureAttempts = 0
@@ -774,7 +877,7 @@ fun PlayerScreen(
                     nextPreviewCountdown = countdown
                 }
                 val ended = controller.eofReached()
-                if (ended && !autoAdvancing && !endedHandled && nextPreviewSeason != 0) {
+                if (ended && !handledFailure && !autoAdvancing && !endedHandled && !loading) {
                     endedHandled = true
                     scope.launch { playNextEpisode() }
                 }
@@ -1113,7 +1216,6 @@ fun PlayerScreen(
                 ) {
                     val currentStream = streams.getOrNull(selectedIndex)
                     val qualities = currentStream?.qualityMatch().orEmpty()
-                    val subs = currentStream?.subtitles.orEmpty()
                     // Single shared open-menu id: opening another closes the
                     // current one, and dismissal state can't race across menus.
                     val setMenu: (String, Boolean) -> Unit = { id, value ->
@@ -1245,11 +1347,18 @@ fun PlayerScreen(
                             ?: stream.audioTracks.firstOrNull()?.language.orEmpty()
                         pickDefaultSubtitle(stream.subtitles, audioLang)
                     }
+                    // All subtitles across every resolved server, so the user can
+                    // pick a track from a server that has subs even when it isn't
+                    // the one currently playing video.
+                    val allSubsByServer: List<Pair<String, List<ResolvedSubtitle>>> = streams
+                        .filter { it.subtitles.isNotEmpty() }
+                        .map { it.server to it.subtitles }
+                    val totalSubCount = allSubsByServer.sumOf { (_, subs) -> subs.size }
                     PlayerMenu(
                         icon = Icons.Default.ClosedCaption,
                         label = when {
                             activeSubtitleUrl == null -> "Subtitles off"
-                            subs.size > 1 -> "Subtitles (${subs.size})"
+                            totalSubCount > 1 -> "Subtitles ($totalSubCount)"
                             else -> "Subtitles"
                         },
                         enabled = true,
@@ -1260,7 +1369,7 @@ fun PlayerScreen(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    if (activeSubtitleUrl == null) "Off  ✓" else "Off",
+                                    if (activeSubtitleUrl == null) "Off  \u2713" else "Off",
                                     color = Color.White,
                                 )
                             },
@@ -1271,43 +1380,67 @@ fun PlayerScreen(
                                 controller.disableSubtitles()
                             },
                         )
-                        subs.forEach { sub ->
-                            val active = activeSubtitleUrl == sub.url
+                        if (allSubsByServer.isEmpty()) {
                             DropdownMenuItem(
-                                text = { Text(sub.display() + if (active) "  ✓" else "", color = Color.White) },
-                                onClick = {
-                                    dismiss()
-                                    activeSubtitleUrl = sub.url
-                                    currentStream?.let { subtitleOverrides = subtitleOverrides + (it.server to sub) }
-                                    scope.launch {
-                                        val f = downloadSubtitle(sub.url)
-                                        if (f != null) {
-                                            PlaybackSession.trackSubtitle(f)
-                                            controller.setSubtitleFile(f)
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        if (subs.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("No tracks for this source", color = Color.White.copy(alpha = 0.55f)) },
+                                text = { Text("No tracks available", color = Color.White.copy(alpha = 0.55f)) },
                                 onClick = {},
                             )
-                        } else if (!subtitleOverrides.containsKey(currentStream?.server)) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "Auto: ${autoSub?.display() ?: "first track"} (matches audio)",
-                                        color = Color.White.copy(alpha = 0.55f),
-                                        fontSize = 12.sp,
+                        } else {
+                            allSubsByServer.forEach { (serverName, subs) ->
+                                // Server header — not clickable, just a visual separator.
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            serverName,
+                                            color = Color.White.copy(alpha = 0.45f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                subs.forEach { sub ->
+                                    val active = activeSubtitleUrl == sub.url
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "  " + sub.display() + if (active) "  \u2713" else "",
+                                                color = Color.White,
+                                            )
+                                        },
+                                        onClick = {
+                                            dismiss()
+                                            activeSubtitleUrl = sub.url
+                                            // Record the override against whichever server owns
+                                            // this subtitle (not necessarily the playing one).
+                                            val ownerStream = streams.firstOrNull { it.subtitles.any { s -> s.url == sub.url } }
+                                            ownerStream?.let { subtitleOverrides = subtitleOverrides + (it.server to sub) }
+                                            scope.launch {
+                                                val f = downloadSubtitle(sub.url)
+                                                if (f != null) {
+                                                    PlaybackSession.trackSubtitle(f)
+                                                    controller.setSubtitleFile(f)
+                                                }
+                                            }
+                                        },
                                     )
-                                },
-                                onClick = {},
-                            )
+                                }
+                            }
+                            if (!subtitleOverrides.containsKey(currentStream?.server)) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Auto: ${autoSub?.display() ?: "first track"} (matches audio)",
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            fontSize = 12.sp,
+                                        )
+                                    },
+                                    onClick = {},
+                                )
+                            }
                         }
                     }
-
                     Spacer(Modifier.weight(1f))
                     Text(
                         "Space / Backspace play-pause  •  ←/→ ±10s  •  ↑/↓ volume  •  M mute  •  F fullscreen",
@@ -1345,7 +1478,9 @@ fun PlayerScreen(
                     CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        if (failureNotice != null) "Switching to next server…" else "Finding streams…",
+                        if (failureNotice != null) "Switching to next server…"
+                        else if (isSeries) "Finding streams…  S$currentSeason E$currentEpisode"
+                        else "Finding streams…",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,

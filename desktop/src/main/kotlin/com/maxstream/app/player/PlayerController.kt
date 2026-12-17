@@ -83,6 +83,29 @@ class PlayerController(
         }
     }
 
+    /**
+     * Sets an mpv script-opts string (e.g. "ytdl_hook-ytdl_path=/path/to/yt-dlp").
+     * Safe to call before or after initialization; when called before the first
+     * [play] it is queued and applied during [ensureInitializedLocked].
+     */
+    fun setScriptOpts(opts: String) {
+        synchronized(lock) {
+            val ctx = handle
+            if (ctx != null) {
+                // Already initialized: apply directly.
+                val lib = library ?: return
+                lib.mpv_set_property_string(ctx, "script-opts", opts)
+            } else {
+                // Not yet initialized: merge into extraOptions so the value is
+                // applied by ensureInitializedLocked → optionLocked.
+                pendingScriptOpts = opts
+            }
+        }
+    }
+
+    @Volatile
+    private var pendingScriptOpts: String? = null
+
     /** True once media has been handed to mpv (cleared by [stop]/[release]). */
     fun hasMedia(): Boolean = loaded && synchronized(lock) { handle != null }
 
@@ -113,6 +136,13 @@ class PlayerController(
     fun eofReached(): Boolean = synchronized(lock) {
         val ctx = handle ?: return false
         flagLocked(ctx, "eof-reached")
+    }
+
+    /** True when mpv is idle (no active file / playback not running). */
+    fun isIdle(): Boolean = synchronized(lock) {
+        val ctx = handle ?: return true
+        if (!loaded) return true
+        flagLocked(ctx, "idle-active")
     }
 
     fun time(): Long = synchronized(lock) {
@@ -352,6 +382,7 @@ class PlayerController(
             // thread waiting for a display's vsync.
             optionLocked("video-timing-offset", "0")
             extraOptions.forEach { (name, value) -> optionLocked(name, value) }
+            pendingScriptOpts?.let { optionLocked("script-opts", it) }
 
             val video = MpvVideoRenderer(lib, ctx)
             renderer = video
@@ -427,9 +458,14 @@ class PlayerController(
     private fun handleEventLocked(lib: MpvLibrary, event: Pointer) {
         if (event.getInt(0) != MPV_EVENT_END_FILE) return
         val data = event.getPointer(16) ?: return
+        val reason = data.getInt(0)
         // reason 4 = MPV_END_FILE_REASON_ERROR: the stream itself failed, as
-        // opposed to EOF or the playlist moving on.
-        if (data.getInt(0) != MPV_END_FILE_REASON_ERROR) return
+        // opposed to EOF or the playlist moving on. EOF with a non-success
+        // error code (interrupted network, rejected request) is treated the
+        // same way so failover still fires when mpv reports EOF instead of ERROR.
+        val isError = reason == MPV_END_FILE_REASON_ERROR
+        val isFailedEof = reason == 0 && data.getInt(4) != 0
+        if (!isError && !isFailedEof) return
         if (!loaded) return
         val code = data.getInt(4)
         playbackError = runCatching { lib.mpv_error_string(code) }.getOrNull()

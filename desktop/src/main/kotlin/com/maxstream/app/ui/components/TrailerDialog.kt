@@ -84,15 +84,17 @@ fun TrailerDialog(
     // anything but YouTube's own player, which is what made the trailer load and
     // then stall forever on a paused black frame. The android_vr client hands
     // back a plain progressive MP4 that serves 206 to libmpv.
+    //
+    // YtDlp.path() may download yt-dlp on first call; it must never run on the
+    // composition thread. The controller is created with no yt-dlp path and the
+    // path is applied asynchronously before play() is called.
     val controller = remember {
-        val opts = mutableMapOf(
-            "ytdl" to "yes",
-            "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr",
+        PlayerController(
+            extraOptions = mapOf(
+                "ytdl" to "yes",
+                "ytdl-raw-options" to "extractor-args=youtube:player_client=android_vr",
+            ),
         )
-        YtDlp.path()?.let { path ->
-            opts["script-opts"] = "ytdl_hook-ytdl_path=$path"
-        }
-        PlayerController(extraOptions = opts)
     }
 
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -102,12 +104,23 @@ fun TrailerDialog(
     var eof by remember { mutableStateOf(false) }
 
     // Start playback once and clean up on dismiss.
+    // YtDlp.path() may block to download yt-dlp on first call, so the entire
+    // launch runs on IO. The script-opts property is set on the controller
+    // *before* play() so mpv picks up the yt-dlp path before it hooks ytdl.
     LaunchedEffect(trailer.watchUrl) {
         buffering = true
         loadError = null
         eof = false
         withContext(Dispatchers.IO) {
+            val ytDlpPath = runCatching { YtDlp.path() }.getOrNull()
             runCatching {
+                // Apply the resolved yt-dlp path now that we're off the main
+                // thread. PlayerController.play() triggers mpv_initialize
+                // internally the first time it is called, so script-opts set
+                // via extraOptions reach mpv before the ytdl hook runs.
+                if (ytDlpPath != null) {
+                    controller.setScriptOpts("ytdl_hook-ytdl_path=$ytDlpPath")
+                }
                 controller.play(
                     url = trailer.watchUrl,
                     referer = null,
