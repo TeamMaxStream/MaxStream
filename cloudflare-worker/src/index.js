@@ -181,12 +181,12 @@ export default {
   },
 
   profileHeaders(profile, url) {
-    // The hakunaymatata CDN (VidLink and NetMirror both serve from it) only
-    // answers when the request carries no identifying headers at all: a
-    // browser User-Agent gets "428 Forbidden" and any Referer gets "429".
-    // Verified directly against a signed NetMirror/VidLink URL: no headers ->
-    // 206 video/mp4, Chrome UA -> 428, Referer -> 429.
-    if (url && url.includes("hakunaymatata.com")) return {};
+    // The hakunaymatata CDN (VidLink and NetMirror both serve from it) now
+    // requires a browser User-Agent and the moviebox01 Referer. Without the
+    // Referer it answers 429; without the User-Agent it answers 428.
+    if (url && url.includes("hakunaymatata.com")) {
+      return { "User-Agent": USER_AGENT, Referer: "https://moviebox01.com/" };
+    }
 
     const headers = { "User-Agent": USER_AGENT };
     if (profile === "vixsrc") {
