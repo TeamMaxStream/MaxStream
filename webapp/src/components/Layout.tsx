@@ -1,0 +1,79 @@
+import { useEffect } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import {
+  HomeIcon,
+  LibraryIcon,
+  SearchIcon,
+  TvIcon,
+} from "./AppIcon";
+
+const NAV_ITEMS = [
+  { to: "/", label: "Home", icon: HomeIcon, end: true },
+  { to: "/search", label: "Search", icon: SearchIcon },
+  { to: "/series", label: "Series", icon: TvIcon },
+  { to: "/library", label: "Library", icon: LibraryIcon },
+];
+
+export default function Layout() {
+  const location = useLocation();
+  const isPlayer = location.pathname.startsWith("/watch/");
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, [location.pathname]);
+
+  if (isPlayer) {
+    return (
+      <div className="player-route">
+        <Outlet />
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <Link className="brand" to="/" aria-label="MaxStream home">
+          <img src="/maxstream-logo.png" alt="" />
+          <span>MaxStream</span>
+        </Link>
+        <nav className="desktop-nav" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => (isActive ? "active" : "")}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+        <Link className="topbar-search" to="/search" aria-label="Search">
+          <SearchIcon />
+        </Link>
+      </header>
+
+      <main className="page">
+        <Outlet />
+      </main>
+
+      <nav className="bottom-nav" aria-label="Main navigation">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => (isActive ? "active" : "")}
+            >
+              <Icon />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

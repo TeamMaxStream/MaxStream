@@ -88,3 +88,9 @@ desktop/src/main/resources/mpv/
 
 # Plugin build artifacts (generated)
 plugins/**/.gradle/
+
+# Web app (Vite) dependencies and build output
+webapp/node_modules/
+webapp/dist/
+webapp/.env
+webapp/.env.local

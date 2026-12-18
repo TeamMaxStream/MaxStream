@@ -1,0 +1,16 @@
+{
+  "name": "MaxStream",
+  "short_name": "MaxStream",
+  "description": "Discover and watch movies and series with MaxStream.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ]
+}
