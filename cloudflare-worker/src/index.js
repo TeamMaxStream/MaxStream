@@ -13,7 +13,10 @@ const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 
 const VIDLINK_BASE = "https://vidlink.pro";
 const VIDLINK_API_KEY = "c75136c5668bbfe65a7ecad431a745db68b5f381555b38d8f6c699449cf11fcd";
-const NETMIRROR_BASE = "https://net79.cc";
+const NETMIRROR_BASES = ["https://net79.cc", "https://net78.cc", "https://netmirror.movie"];
+const NETMIRROR_BASE = NETMIRROR_BASES[0];
+const NIMBUS_API = "https://h5-api.aoneroom.com";
+const NIMBUS_SITE = "https://moviebox01.com";
 
 export default {
   async fetch(request, env) {
@@ -73,6 +76,7 @@ export default {
     const season = parseInt(url.searchParams.get("season") || "1", 10) || 1;
     const episode = parseInt(url.searchParams.get("episode") || "1", 10) || 1;
     const server = (url.searchParams.get("server") || "").toLowerCase();
+    const title = url.searchParams.get("title") || "";
 
     if (!tmdbId) {
       return new Response(JSON.stringify({ error: "tmdb_id required" }), {
@@ -85,6 +89,7 @@ export default {
 
     const extractors = {
       netmirror: () => this.extractNetMirror(tmdbId, isMovie, season, episode),
+      nimbus: () => this.extractNimbus(title, isMovie, season, episode),
       vixsrc: () => this.extractVixSrc(tmdbId, isMovie, season, episode),
       vidlink: () => this.extractVidLink(tmdbId, isMovie, season, episode),
       "2embed": () => this.extract2Embed(tmdbId, isMovie, season, episode),
@@ -115,7 +120,7 @@ export default {
     }
 
     // Try all servers in order.
-    for (const id of ["netmirror", "vixsrc", "vidlink", "goodstream", "2embed"]) {
+    for (const id of ["netmirror", "nimbus", "vixsrc", "vidlink", "goodstream", "2embed"]) {
       try {
         const result = await extractors[id]();
         if (result) {
@@ -173,6 +178,7 @@ export default {
   profileForResult(result) {
     const source = result.source || "";
     if (source === "NetMirror") return "netmirror";
+    if (source === "Nimbus") return "nimbus";
     if (source === "VixSrc") return "vixsrc";
     if (source === "VidLink") return "vidlink";
     if (source === "2Embed") return "2embed";
@@ -197,6 +203,9 @@ export default {
       headers.Origin = "https://vidlink.pro";
     } else if (profile === "netmirror") {
       headers.Referer = `${NETMIRROR_BASE}/`;
+    } else if (profile === "nimbus") {
+      headers.Referer = `${NIMBUS_SITE}/`;
+      headers.Origin = NIMBUS_SITE;
     } else if (profile === "2embed") {
       headers.Referer = "https://www.2embed.cc/";
       headers.Origin = "https://www.2embed.cc";
@@ -518,21 +527,203 @@ export default {
     };
   },
 
+  // === Nimbus Extractor ===
+  // Nimbus is the MovieBox backend behind movieboxhd.net. The web BFF is
+  // h5-api.aoneroom.com: /home mints a guest bearer, /subject/search finds the
+  // subject by title, /subject/play returns signed MP4 streams and
+  // /subject/download returns the captions.
+  async extractNimbus(title, isMovie, season, episode) {
+    const keyword = String(title || "").trim();
+    if (!keyword) throw new Error("Nimbus needs a title");
+    const baseHeaders = {
+      "User-Agent": USER_AGENT,
+      Accept: "application/json",
+      "X-Request-Lang": "en",
+      "X-Client-Info": JSON.stringify({ timezone: "UTC" }),
+    };
+
+    let token = "";
+    try {
+      const home = await fetch(
+        `${NIMBUS_API}/wefeed-h5api-bff/home?host=movieboxhd.net`,
+        { headers: baseHeaders, signal: AbortSignal.timeout(15000) }
+      );
+      if (home.ok) {
+        try {
+          token = JSON.parse(home.headers.get("x-user") || "{}").token || "";
+        } catch (_) {
+          token = "";
+        }
+      }
+    } catch (e) {
+      console.log(`Nimbus token fetch failed: ${e.message}`);
+    }
+    if (!token) throw new Error("Nimbus token unavailable");
+
+    const normalize = (value) =>
+      String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const wanted = normalize(keyword);
+    const words = wanted.split(" ").filter(Boolean);
+    const queries = [];
+    const pushQuery = (value) => {
+      const trimmed = String(value || "").trim();
+      if (trimmed && !queries.includes(trimmed)) queries.push(trimmed);
+    };
+    pushQuery(keyword);
+    if (words.length > 3) pushQuery(words.slice(0, 3).join(" "));
+    if (words.length > 2) pushQuery(words.slice(0, 2).join(" "));
+
+    const wantedType = isMovie ? "1" : "2";
+    let best = null;
+    let bestScore = 0;
+    for (const query of queries) {
+      const response = await fetch(`${NIMBUS_API}/wefeed-h5api-bff/subject/search`, {
+        method: "POST",
+        headers: {
+          ...baseHeaders,
+          "content-type": "application/json",
+          Referer: `${NIMBUS_SITE}/`,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ keyword: query, page: 1, perPage: 12, subjectType: 0 }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) continue;
+      const json = await response.json();
+      if (json.code !== 0) continue;
+      const items = (json.data && json.data.items) || [];
+      for (const item of items) {
+        if (String(item.subjectType) !== wantedType) continue;
+        if (item.hasResource === false) continue;
+        const candidate = normalize(item.title);
+        let score = 0;
+        if (candidate === wanted) score = 4;
+        else if (candidate.startsWith(wanted)) score = 3;
+        else if (wanted.startsWith(candidate)) score = 2;
+        else if (candidate.includes(wanted) || wanted.includes(candidate)) score = 1;
+        else if (words.length >= 2 && candidate.startsWith(words.slice(0, 2).join(" "))) score = 1;
+        if (score > bestScore) {
+          bestScore = score;
+          best = item;
+        }
+      }
+      if (best) break;
+    }
+    if (!best) throw new Error(`Nimbus has no match for "${keyword}"`);
+
+    const subjectId = best.subjectId || "";
+    const detailPath = best.detailPath || "";
+    if (!subjectId || !detailPath) throw new Error("Nimbus returned an incomplete subject");
+    const se = isMovie ? 0 : season;
+    const ep = isMovie ? 0 : episode;
+    const playUrl =
+      `${NIMBUS_API}/wefeed-h5api-bff/subject/play` +
+      `?subjectId=${encodeURIComponent(subjectId)}&se=${se}&ep=${ep}` +
+      `&detailPath=${encodeURIComponent(detailPath)}&streamSignType=0`;
+    const play = await this.getJSONWithRetry(playUrl, {
+      ...baseHeaders,
+      Referer: `${NIMBUS_SITE}/detail/${detailPath}`,
+    });
+    if (!play || play.code !== 0) {
+      throw new Error(`Nimbus play failed: ${(play && play.message) || "unknown"}`);
+    }
+    const streams = (play.data && play.data.streams) || [];
+    const options = [];
+    const seen = new Set();
+    for (const entry of streams) {
+      if (!entry || entry.vipLocked) continue;
+      const url = entry.url || "";
+      if (!url) continue;
+      const height = parseInt(String(entry.resolutions || ""), 10) || 0;
+      if (height > 0 && seen.has(height)) continue;
+      if (height > 0) seen.add(height);
+      options.push({
+        label: height > 0 ? `${height}p` : "Auto",
+        url,
+        height,
+        codec: entry.codecName || "h264",
+        size: Number(entry.size) || 0,
+      });
+    }
+    if (options.length === 0) throw new Error("Nimbus returned no playable MP4 streams");
+    options.sort((a, b) => b.height - a.height);
+
+    let subtitles = [];
+    try {
+      const downloadUrl =
+        `${NIMBUS_API}/wefeed-h5api-bff/subject/download` +
+        `?subjectId=${encodeURIComponent(subjectId)}&se=${se}&ep=${ep}` +
+        `&detailPath=${encodeURIComponent(detailPath)}`;
+      const download = await this.getJSONWithRetry(downloadUrl, {
+        ...baseHeaders,
+        Referer: `${NIMBUS_SITE}/detail/${detailPath}`,
+      });
+      const captions = (download && download.data && download.data.captions) || [];
+      subtitles = captions
+        .map((entry) => {
+          const url = entry && entry.url ? entry.url : "";
+          if (!url) return null;
+          return {
+            language: entry.lanName || entry.lan || "Subtitle",
+            url,
+          };
+        })
+        .filter(Boolean);
+    } catch (e) {
+      console.log(`Nimbus captions failed: ${e.message}`);
+    }
+
+    const chosen = this.pickDefaultQuality(options) || options[0];
+    return {
+      url: chosen.url,
+      source: "Nimbus",
+      type: this.mediaKind(chosen.url),
+      referer: `${NIMBUS_SITE}/`,
+      qualities: options,
+      subtitles,
+    };
+  },
+
   // === NetMirror Extractor ===
-  // NetMirror (net79.cc) fronts a MovieBox CDN. /api/variants-tmdb gives the
-  // language variants, /api/download-info gives the MP4 renditions and captions.
+  // NetMirror (net79.cc / net78.cc / netmirror.movie) fronts a MovieBox CDN.
+  // /api/variants-tmdb gives the language variants, /api/download-info gives
+  // the MP4 renditions and captions. Try each mirror when one is blocked.
   async extractNetMirror(tmdbId, isMovie, season, episode) {
     const type = isMovie ? "movie" : "tv";
     const se = isMovie ? 0 : season;
     const ep = isMovie ? 0 : episode;
-    const headers = { "User-Agent": USER_AGENT, Referer: `${NETMIRROR_BASE}/` };
 
-    const variantsUrl =
-      `${NETMIRROR_BASE}/api/variants-tmdb/${type}/${encodeURIComponent(tmdbId)}` +
-      `?se=${se}&ep=${ep}`;
-    const variants = await this.getJSONWithRetry(variantsUrl, headers);
-    if (!variants || !variants.ok) {
-      throw new Error(`NetMirror has no title for tmdb ${tmdbId}`);
+    let base = "";
+    let headers = null;
+    let variants = null;
+    let lastError = null;
+    for (const candidateBase of NETMIRROR_BASES) {
+      const candidateHeaders = {
+        "User-Agent": USER_AGENT,
+        Referer: `${candidateBase}/`,
+      };
+      const variantsUrl =
+        `${candidateBase}/api/variants-tmdb/${type}/${encodeURIComponent(tmdbId)}` +
+        `?se=${se}&ep=${ep}`;
+      try {
+        const response = await this.getJSONWithRetry(variantsUrl, candidateHeaders);
+        if (!response || !response.ok) {
+          lastError = new Error(`NetMirror has no title for tmdb ${tmdbId}`);
+          continue;
+        }
+        base = candidateBase;
+        headers = candidateHeaders;
+        variants = response;
+        break;
+      } catch (e) {
+        lastError = e;
+        console.log(`NetMirror lookup failed on ${candidateBase}: ${e.message}`);
+      }
+    }
+    if (!variants) {
+      throw new Error(
+        (lastError && lastError.message) || `NetMirror has no title for tmdb ${tmdbId}`,
+      );
     }
 
     const candidates = this.netMirrorCandidates(variants);
@@ -541,7 +732,7 @@ export default {
     let primary = null;
     for (const candidate of candidates) {
       const infoUrl =
-        `${NETMIRROR_BASE}/api/download-info?subjectId=` +
+        `${base}/api/download-info?subjectId=` +
         `${encodeURIComponent(candidate.subjectId)}&se=${se}&ep=${ep}`;
       try {
         const info = await this.getJSONWithRetry(infoUrl, headers);
@@ -557,7 +748,7 @@ export default {
 
     const qualities = (primary.qualities || [])
       .map((entry) => {
-        const url = this.absolutize(entry && (entry.url || entry.raw), NETMIRROR_BASE);
+        const url = this.absolutize(entry && (entry.url || entry.raw), base);
         if (!url) return null;
         return {
           label: entry.res ? `${entry.res}p` : "Auto",
@@ -573,7 +764,7 @@ export default {
     const chosen = this.pickDefaultQuality(qualities) || qualities[0];
     const subtitles = (primary.captions || [])
       .map((entry) => {
-        const url = this.absolutize(entry && entry.url, NETMIRROR_BASE);
+        const url = this.absolutize(entry && entry.url, base);
         if (!url) return null;
         return {
           language: entry.lang || entry.name || "Subtitle",
@@ -586,7 +777,7 @@ export default {
       url: chosen.url,
       source: "NetMirror",
       type: this.mediaKind(chosen.url),
-      referer: `${NETMIRROR_BASE}/`,
+      referer: `${base}/`,
       qualities,
       subtitles,
     };
@@ -930,6 +1121,7 @@ export default {
     // Mirrors the servers the apps expose.
     const servers = [
       { name: "NetMirror", domain: "net79.cc" },
+      { name: "Nimbus", domain: "movieboxhd.net" },
       { name: "VixSrc", domain: "vixsrc.to" },
       { name: "VidLink", domain: "vidlink.pro" },
       { name: "Videasy", domain: "player.videasy.to" },
@@ -938,6 +1130,7 @@ export default {
     // Extractors implemented by the apps / this worker.
     const extractors = [
       { name: "NetMirror", domain: "net79.cc", kind: "api" },
+      { name: "Nimbus", domain: "movieboxhd.net", kind: "api" },
       { name: "VixSrc", domain: "vixsrc.to", kind: "api" },
       { name: "VidLink", domain: "vidlink.pro", kind: "api" },
       { name: "Videasy", domain: "player.videasy.to", kind: "api" },

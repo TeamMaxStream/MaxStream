@@ -20,6 +20,12 @@ class WebStreamService {
       'tvUrl': 'https://net79.cc/watch-tmdb/{id}',
     },
     {
+      'name': 'Nimbus',
+      'id': 'nimbus',
+      'movieUrl': 'https://movieboxhd.net/',
+      'tvUrl': 'https://movieboxhd.net/',
+    },
+    {
       'name': 'VixSrc',
       'id': 'vixsrc',
       'movieUrl': 'https://vixsrc.to/api/movie/{id}?lang=en',
@@ -46,6 +52,7 @@ class WebStreamService {
     required bool isMovie,
     int season = 1,
     int episode = 1,
+    String title = '',
   }) async {
     debugPrint('$_tag: Resolving from $serverId for TMDB $tmdbId');
 
@@ -56,7 +63,8 @@ class WebStreamService {
           '&type=${isMovie ? 'movie' : 'tv'}'
           '&season=$season'
           '&episode=$episode'
-          '&server=$serverId';
+          '&server=$serverId'
+          '${title.isNotEmpty ? '&title=${Uri.encodeQueryComponent(title)}' : ''}';
 
       final response = await http
           .get(Uri.parse(url), headers: const {'Accept': 'application/json'})
@@ -121,6 +129,7 @@ class WebStreamService {
         isMovie: isMovie,
         season: season,
         episode: episode,
+        title: title,
       );
       if (result != null) {
         debugPrint('$_tag: Success with ${server['name']}');

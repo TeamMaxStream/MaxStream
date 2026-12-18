@@ -87,6 +87,12 @@ class StreamExtractor(private val context: Context) {
         private const val MAX_STREAM_API_HOST = "maxstream-api.maxstream123.workers.dev"
         /** Raw NetMirror renditions only answer behind Nimbus's Referer. */
         private const val MOVIEBOX_REFERER = "https://moviebox01.com/"
+        /** NetMirror mirror domains, tried in order when one is blocked. */
+        private val NET_MIRROR_BASES = listOf(
+            "https://net79.cc",
+            "https://net78.cc",
+            "https://netmirror.movie",
+        )
         private const val NIMBUS_API = "https://h5-api.aoneroom.com"
         private const val NIMBUS_SITE = "https://moviebox01.com"
         private val nimbusTokenLock = Any()
@@ -3334,7 +3340,9 @@ class StreamExtractor(private val context: Context) {
 
         override fun supports(server: StreamServer): Boolean {
             val value = host(server.url)
-            return value.endsWith("net79.cc") || value.endsWith("net27.cc")
+            return NET_MIRROR_BASES.any { value == host(it) } ||
+                value.endsWith("net79.cc") ||
+                value.endsWith("net27.cc")
         }
 
         override suspend fun extract(server: StreamServer): ExtractionResult =
@@ -3347,11 +3355,38 @@ class StreamExtractor(private val context: Context) {
                 val se = if (type == "movie") "0" else media.queryParameter("se") ?: "1"
                 val ep = if (type == "movie") "0" else media.queryParameter("ep") ?: "1"
 
-                val base = "https://${host(server.url)}"
-                val siteHeaders = refererHeaders("$base/")
-                val variants =
-                    getJson("$base/api/variants-tmdb/$type/$tmdbId?se=$se&ep=$ep", siteHeaders)
-                require(variants.optBoolean("ok")) { "NetMirror has no title for tmdb $tmdbId" }
+                val requestedBase = "https://${host(server.url)}"
+                val bases = listOf(requestedBase) +
+                    NET_MIRROR_BASES.filter { it != requestedBase }
+                var workingBase = ""
+                var siteHeaders: Map<String, String> = emptyMap()
+                var root: JSONObject? = null
+                var lastError: Throwable? = null
+                for (candidateBase in bases) {
+                    try {
+                        val headers = refererHeaders("$candidateBase/")
+                        val response = getJson(
+                            "$candidateBase/api/variants-tmdb/$type/$tmdbId?se=$se&ep=$ep",
+                            headers,
+                        )
+                        if (!response.optBoolean("ok")) {
+                            lastError = IllegalStateException("NetMirror has no title for tmdb $tmdbId")
+                            continue
+                        }
+                        workingBase = candidateBase
+                        siteHeaders = headers
+                        root = response
+                        break
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        lastError = error
+                        Log.w(tag, "NetMirror lookup failed on $candidateBase: ${error.message}")
+                    }
+                }
+                val base = workingBase
+                val variants = root ?: throw IllegalStateException(
+                    lastError?.message ?: "NetMirror has no title for tmdb $tmdbId",
+                )
                 val defaultSubject = variants.optString("defaultSubjectId").trim()
                 require(defaultSubject.isNotBlank()) { "NetMirror returned no default subject" }
 
