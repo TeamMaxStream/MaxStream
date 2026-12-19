@@ -1,4 +1,8 @@
 import type { MediaType, WatchlistItem, WatchProgress } from "../types";
+import {
+  notifyProgressChanged,
+  notifyWatchlistChanged,
+} from "./syncHooks";
 
 const WATCHLIST_KEY = "maxstream_watchlist_v1";
 const PROGRESS_KEY = "maxstream_progress_v1";
@@ -22,6 +26,16 @@ function writeArray<T>(key: string, value: T[]): void {
   }
 }
 
+function emitStorageChange(): void {
+  window.dispatchEvent(new Event("maxstream-storage"));
+}
+
+/** Listen for local or cloud-synced storage changes. */
+export function subscribeStorage(listener: () => void): () => void {
+  window.addEventListener("maxstream-storage", listener);
+  return () => window.removeEventListener("maxstream-storage", listener);
+}
+
 export function getWatchlist(): WatchlistItem[] {
   return readArray<WatchlistItem>(WATCHLIST_KEY).sort(
     (a, b) => b.addedAt - a.addedAt,
@@ -43,10 +57,19 @@ export function toggleWatchlist(item: Omit<WatchlistItem, "addedAt">): boolean {
   if (index >= 0) {
     list.splice(index, 1);
     writeArray(WATCHLIST_KEY, list);
+    emitStorageChange();
+    notifyWatchlistChanged({
+      type: "remove",
+      tmdbId: item.tmdbId,
+      mediaType: item.mediaType,
+    });
     return false;
   }
-  list.push({ ...item, addedAt: Date.now() });
+  const added: WatchlistItem = { ...item, addedAt: Date.now() };
+  list.push(added);
   writeArray(WATCHLIST_KEY, list);
+  emitStorageChange();
+  notifyWatchlistChanged({ type: "add", item: added });
   return true;
 }
 
@@ -55,10 +78,23 @@ export function removeFromWatchlist(tmdbId: string, mediaType: MediaType): void 
     (entry) => !(entry.tmdbId === tmdbId && entry.mediaType === mediaType),
   );
   writeArray(WATCHLIST_KEY, list);
+  emitStorageChange();
+  notifyWatchlistChanged({ type: "remove", tmdbId, mediaType });
 }
 
 export function clearWatchlist(): void {
   writeArray(WATCHLIST_KEY, []);
+  emitStorageChange();
+  notifyWatchlistChanged({ type: "clear" });
+}
+
+/** Replace the local watchlist from a cloud snapshot without pushing back. */
+export function replaceWatchlistLocal(items: WatchlistItem[]): void {
+  writeArray(
+    WATCHLIST_KEY,
+    [...items].sort((a, b) => b.addedAt - a.addedAt),
+  );
+  emitStorageChange();
 }
 
 export function progressKey(
@@ -104,6 +140,12 @@ export function getLatestSeriesProgress(
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
 }
 
+export function getAllProgress(): WatchProgress[] {
+  return readArray<WatchProgress>(PROGRESS_KEY).sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+}
+
 export function saveProgress(progress: WatchProgress): void {
   const list = readArray<WatchProgress>(PROGRESS_KEY);
   const index = list.findIndex((item) => item.key === progress.key);
@@ -113,17 +155,38 @@ export function saveProgress(progress: WatchProgress): void {
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 80);
   writeArray(PROGRESS_KEY, trimmed);
+  emitStorageChange();
+  notifyProgressChanged({ type: "save", progress });
 }
 
 export function removeProgress(key: string): void {
+  const list = readArray<WatchProgress>(PROGRESS_KEY);
+  const removed = list.find((item) => item.key === key);
   writeArray(
     PROGRESS_KEY,
-    readArray<WatchProgress>(PROGRESS_KEY).filter((item) => item.key !== key),
+    list.filter((item) => item.key !== key),
   );
+  emitStorageChange();
+  notifyProgressChanged({ type: "remove", progress: removed });
 }
 
 export function clearProgress(): void {
   writeArray(PROGRESS_KEY, []);
+  emitStorageChange();
+  notifyProgressChanged({ type: "clear" });
+}
+
+/** Replace the local progress list from a cloud snapshot without pushing back. */
+export function replaceProgressLocal(items: WatchProgress[]): void {
+  const map = new Map<string, WatchProgress>();
+  for (const item of items) {
+    if (item && item.key) map.set(item.key, item);
+  }
+  const sorted = [...map.values()]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 200);
+  writeArray(PROGRESS_KEY, sorted);
+  emitStorageChange();
 }
 
 export function getContinueWatching(): WatchProgress[] {

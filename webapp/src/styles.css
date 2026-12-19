@@ -120,6 +120,13 @@ img {
   background: var(--primary);
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
 .topbar-search {
   display: grid;
   place-items: center;
@@ -133,6 +140,58 @@ img {
 .topbar-search:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.12);
+}
+
+.topbar-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.topbar-account:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.topbar-account.signed-in {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+  border-color: var(--primary);
+  background: var(--primary-dim);
+  overflow: hidden;
+}
+
+.topbar-account img,
+.topbar-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.topbar-avatar {
+  display: grid;
+  place-items: center;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
 .page {
@@ -935,13 +994,13 @@ img {
 .episode-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
 }
 
 .episode-card {
   display: flex;
-  gap: 16px;
-  padding: 12px;
+  gap: 13px;
+  padding: 10px;
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid rgba(255, 255, 255, 0.05);
@@ -949,7 +1008,7 @@ img {
 
 .episode-still {
   position: relative;
-  flex: 0 0 190px;
+  flex: 0 0 150px;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
   overflow: hidden;
@@ -978,7 +1037,7 @@ img {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .episode-head {
@@ -990,7 +1049,7 @@ img {
 
 .episode-head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .episode-date {
@@ -1098,6 +1157,8 @@ img {
 
 .player-page {
   min-height: 100vh;
+  max-width: var(--max-width);
+  margin: 0 auto;
   background: #000;
   color: #fff;
 }
@@ -1105,7 +1166,7 @@ img {
 .player-stage {
   position: relative;
   width: 100%;
-  max-height: 74vh;
+  max-height: 64vh;
   aspect-ratio: 16 / 9;
   background: #000;
   margin: 0 auto;
@@ -1115,6 +1176,7 @@ img {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: contain;
   background: #000;
 }
 
@@ -1217,20 +1279,21 @@ img {
 
 .player-panels {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr;
-  gap: 14px;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 10px;
   max-width: var(--max-width);
   margin: 0 auto;
-  padding: 16px clamp(12px, 3vw, 32px) 32px;
+  padding: 10px clamp(10px, 2.5vw, 24px) 20px;
   background: var(--bg);
+  align-items: start;
 }
 
 .player-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border-radius: var(--radius);
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 10px;
   background: var(--surface);
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -1238,29 +1301,32 @@ img {
 .player-panel h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
-  font-size: 14px;
-  letter-spacing: 0.2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
 }
 
 .server-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .server-button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 9px 11px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.05);
   color: #eee;
-  font-size: 13px;
+  font-size: 12px;
   text-align: left;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -1296,7 +1362,7 @@ img {
 .server-state {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
 }
 
@@ -1313,27 +1379,236 @@ img {
   width: 100%;
 }
 
+.player-panel .field-label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.player-panel .field-label .select {
+  width: auto;
+  max-width: 62%;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
 .source-note {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .episode-now {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .episode-overview {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.45;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* ===== Account modal ===== */
+
+.account-modal {
+  position: relative;
+  width: min(430px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+}
+
+.account-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 34px;
+}
+
+.account-avatar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--primary);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-identity {
+  min-width: 0;
+}
+
+.account-identity h2 {
+  margin: 0 0 3px;
+  font-size: 18px;
+}
+
+.account-identity p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.account-status {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(76, 175, 80, 0.12);
+  color: #b9e4bc;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #fff;
+  color: #1f1f1f;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.google-button:disabled {
+  opacity: 0.6;
+}
+
+.google-mark {
+  font-size: 16px;
+  font-weight: 800;
+  color: #4285f4;
+}
+
+.account-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.account-divider::before,
+.account-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.account-form,
+.account-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-settings {
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.account-settings h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-field input,
+.account-field .select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #2a2a2a;
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+}
+
+.account-field input:focus,
+.account-field .select:focus {
+  border-color: var(--primary);
+}
+
+.account-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--primary-dim);
+  color: #ffd0cc;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.account-action {
+  width: 100%;
+}
+
+.account-switch {
+  border: 0;
+  background: transparent;
+  color: #ff9a93;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.account-switch:hover {
+  text-decoration: underline;
 }
 
 /* ===== Animations ===== */
@@ -1485,17 +1760,32 @@ img {
   }
 
   .player-stage {
-    max-height: 58vh;
+    max-height: 54vh;
     aspect-ratio: 16 / 9;
   }
 
   .player-panels {
     grid-template-columns: 1fr;
-    padding: 12px 12px 28px;
+    gap: 8px;
+    padding: 8px 10px 22px;
+  }
+
+  .player-panel {
+    padding: 10px 11px;
   }
 
   .player-title {
     font-size: 14px;
+  }
+
+  .account-label {
+    display: none;
+  }
+
+  .topbar-account {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
   }
 }
 
@@ -1526,7 +1816,12 @@ img {
   }
 
   .server-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .episode-still {
+    flex-basis: auto;
+    width: 100%;
   }
 
   .modal-close {

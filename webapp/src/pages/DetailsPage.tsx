@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Episode, MediaType, TitleDetails } from "../types";
 import {
   backdropUrl,
@@ -15,6 +15,7 @@ import {
   getProgress,
   isInWatchlist,
   progressPercent,
+  subscribeStorage,
   toggleWatchlist,
 } from "../lib/storage";
 import { watchPath } from "../lib/navigation";
@@ -30,6 +31,7 @@ import {
 export default function DetailsPage() {
   const params = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const mediaType: MediaType = params.mediaType === "tv" ? "tv" : "movie";
   const tmdbId = params.id || "";
 
@@ -106,6 +108,13 @@ export default function DetailsPage() {
   useEffect(() => {
     setProgressTick((value) => value + 1);
   }, [selectedSeason]);
+
+  useEffect(() => {
+    return subscribeStorage(() => {
+      setInWatchlist(isInWatchlist(tmdbId, mediaType));
+      setProgressTick((value) => value + 1);
+    });
+  }, [tmdbId, mediaType]);
 
   if (loading) {
     return (
@@ -193,7 +202,10 @@ export default function DetailsPage() {
         <button
           type="button"
           className="icon-button details-back"
-          onClick={() => navigate(-1)}
+          onClick={() => {
+            if (location.key && location.key !== "default") navigate(-1);
+            else navigate("/", { replace: true });
+          }}
           aria-label="Go back"
         >
           <ArrowLeftIcon />
@@ -230,7 +242,11 @@ export default function DetailsPage() {
             </div>
             <p className="details-overview">{details.overview || "No description available."}</p>
             <div className="details-actions">
-              <Link className="button primary" to={playLink}>
+              <Link
+                className="button primary"
+                to={playLink}
+                state={{ fromDetails: true }}
+              >
                 <PlayIcon width={18} height={18} />
                 {playLabel}
               </Link>
@@ -303,6 +319,7 @@ export default function DetailsPage() {
                       <Link
                         className="episode-still"
                         to={watchPath("tv", tmdbId, selectedSeason, ep.episode_number)}
+                        state={{ fromDetails: true }}
                       >
                         {ep.still_path ? (
                           <img src={stillUrl(ep.still_path)} alt="" loading="lazy" />
@@ -332,6 +349,7 @@ export default function DetailsPage() {
                         <Link
                           className="text-link"
                           to={watchPath("tv", tmdbId, selectedSeason, ep.episode_number)}
+                          state={{ fromDetails: true }}
                         >
                           {activeProgress ? "Resume episode" : "Play episode"}
                         </Link>

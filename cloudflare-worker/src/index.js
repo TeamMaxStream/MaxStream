@@ -17,7 +17,7 @@ const NETMIRROR_BASES = ["https://net79.cc", "https://net78.cc", "https://netmir
 const NETMIRROR_BASE = NETMIRROR_BASES[0];
 const NIMBUS_API = "https://h5-api.aoneroom.com";
 const NIMBUS_SITE = "https://moviebox01.com";
-const MEDIA_RELAY = "https://max-stream.vercel.app/api/media";
+const MEDIA_RELAY = "https://watch.maxstream.top/api/media";
 const MD5_SHIFTS = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,

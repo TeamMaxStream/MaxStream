@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import Hls from "hls.js";
 import type { Episode, MediaType, StreamResult, TitleDetails } from "../types";
 import { isTmdbConfigured, tmdb } from "../lib/tmdb";
@@ -17,6 +23,7 @@ import {
   saveProgress,
 } from "../lib/storage";
 import { detailsPath, watchPath } from "../lib/navigation";
+import { getSettings } from "../lib/settings";
 import {
   ArrowLeftIcon,
   RefreshIcon,
@@ -27,6 +34,7 @@ type ServerStatus = "idle" | "trying" | "ok" | "error";
 
 interface SubtitleTrack {
   label: string;
+  language: string;
   url: string;
   isBlob: boolean;
 }
@@ -64,12 +72,17 @@ export default function PlayerPage() {
   const params = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const cameFromDetails = Boolean(
+    (location.state as { fromDetails?: boolean } | null)?.fromDetails,
+  );
 
   const mediaType: MediaType = params.mediaType === "tv" ? "tv" : "movie";
   const tmdbId = params.id || "";
   const season = mediaType === "tv" ? Math.max(1, Number(searchParams.get("season") || 1) || 1) : 0;
   const episode = mediaType === "tv" ? Math.max(1, Number(searchParams.get("episode") || 1) || 1) : 0;
   const currentKey = progressKey(tmdbId, mediaType, season, episode);
+  const backLink = detailsPath(mediaType, tmdbId);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -287,10 +300,16 @@ export default function PlayerPage() {
           .catch(() => {});
       }
       if (cancelled) return;
-      await startServersRef.current(
-        SERVERS.map((server) => server.id),
-        true,
-      );
+      const serverIds = SERVERS.map((server) => server.id);
+      const preferredServer = getSettings().preferredServer;
+      const initialOrder =
+        preferredServer && serverIds.includes(preferredServer)
+          ? [
+              preferredServer,
+              ...serverIds.filter((id) => id !== preferredServer),
+            ]
+          : serverIds;
+      await startServersRef.current(initialOrder, true);
     })();
 
     return () => {
@@ -425,9 +444,25 @@ export default function PlayerPage() {
         } catch {
           // Keep the original URL as a fallback track source.
         }
-        tracks.push({ label, url, isBlob });
+        tracks.push({
+          label,
+          language: subtitle.language || label,
+          url,
+          isBlob,
+        });
       }
-      if (!cancelled) setSubtitleTracks(tracks);
+      if (!cancelled) {
+        setSubtitleTracks(tracks);
+        const preferred = getSettings().subtitleLanguage.trim().toLowerCase();
+        if (preferred) {
+          const match = tracks.findIndex(
+            (track) =>
+              track.language.toLowerCase().includes(preferred) ||
+              track.label.toLowerCase().includes(preferred),
+          );
+          if (match >= 0) setSelectedSubtitle(match);
+        }
+      }
     })();
     return () => {
       cancelled = true;
@@ -481,6 +516,12 @@ export default function PlayerPage() {
     });
   };
 
+  const goToDetails = () => {
+    persistProgress(true);
+    if (cameFromDetails) navigate(-1);
+    else navigate(backLink, { replace: true });
+  };
+
   const selectServer = (id: string) => {
     if (loading && serverStatus[id] === "trying") return;
     if (id === activeServer && stream && !loading) return;
@@ -524,7 +565,10 @@ export default function PlayerPage() {
     if (mediaType === "tv") {
       const next = episodesRef.current.find((item) => item.episode_number === episode + 1);
       if (next) {
-        navigate(watchPath("tv", tmdbId, season, next.episode_number));
+        navigate(watchPath("tv", tmdbId, season, next.episode_number), {
+          replace: true,
+          state: location.state,
+        });
         return;
       }
       const seasons = (detailsRef.current?.seasons || [])
@@ -533,12 +577,14 @@ export default function PlayerPage() {
       const index = seasons.findIndex((item) => item.season_number === season);
       const nextSeason = index >= 0 ? seasons[index + 1] : undefined;
       if (nextSeason) {
-        navigate(watchPath("tv", tmdbId, nextSeason.season_number, 1));
+        navigate(watchPath("tv", tmdbId, nextSeason.season_number, 1), {
+          replace: true,
+          state: location.state,
+        });
       }
     }
   };
 
-  const backLink = detailsPath(mediaType, tmdbId);
   const qualities =
     stream?.qualities && stream.qualities.length > 0
       ? stream.qualities
@@ -570,14 +616,10 @@ export default function PlayerPage() {
         </video>
 
         <div className="player-topbar">
-          <Link
-            className="player-back"
-            to={backLink}
-            onClick={() => persistProgress(true)}
-          >
-            <ArrowLeftIcon width={20} height={20} />
+          <button type="button" className="player-back" onClick={goToDetails}>
+            <ArrowLeftIcon width={18} height={18} />
             Back
-          </Link>
+          </button>
           <div className="player-title-block">
             <p className="player-title">{details?.title || "Loading…"}</p>
             {mediaType === "tv" && (
@@ -609,9 +651,9 @@ export default function PlayerPage() {
                 <RefreshIcon width={16} height={16} />
                 Retry
               </button>
-              <Link className="button secondary" to={backLink}>
+              <button type="button" className="button secondary" onClick={goToDetails}>
                 Details
-              </Link>
+              </button>
             </div>
           </div>
         )}
@@ -715,18 +757,20 @@ export default function PlayerPage() {
                   <Link
                     className="button secondary small"
                     to={watchPath("tv", tmdbId, season, nextEpisode.episode_number)}
+                    replace
+                    state={location.state}
                     onClick={() => persistProgress(true)}
                   >
                     Next episode
                   </Link>
                 )}
-                <Link
-                  className="text-link"
-                  to={backLink}
-                  onClick={() => persistProgress(true)}
+                <button
+                  type="button"
+                  className="text-link link-button"
+                  onClick={goToDetails}
                 >
                   All episodes
-                </Link>
+                </button>
               </div>
             </>
           ) : (

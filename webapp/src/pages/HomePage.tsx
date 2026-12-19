@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { MediaItem, WatchProgress } from "../types";
 import { isTmdbConfigured, tmdb } from "../lib/tmdb";
-import { getContinueWatching, removeProgress } from "../lib/storage";
+import {
+  getContinueWatching,
+  removeProgress,
+  subscribeStorage,
+} from "../lib/storage";
 import HeroBanner from "../components/HeroBanner";
 import MediaRow from "../components/MediaRow";
 import ContinueCard from "../components/ContinueCard";
@@ -40,7 +44,9 @@ export default function HomePage() {
   const [continueWatching, setContinueWatching] = useState<WatchProgress[]>([]);
 
   useEffect(() => {
-    setContinueWatching(getContinueWatching());
+    const refresh = () => setContinueWatching(getContinueWatching());
+    refresh();
+    return subscribeStorage(refresh);
   }, []);
 
   useEffect(() => {

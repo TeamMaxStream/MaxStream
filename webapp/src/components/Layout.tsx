@@ -1,6 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import AccountModal from "./AccountModal";
+import { useSyncState } from "../lib/useSyncState";
 import {
+  AccountIcon,
   HomeIcon,
   LibraryIcon,
   SearchIcon,
@@ -16,6 +19,8 @@ const NAV_ITEMS = [
 
 export default function Layout() {
   const location = useLocation();
+  const sync = useSyncState();
+  const [accountOpen, setAccountOpen] = useState(false);
   const isPlayer = location.pathname.startsWith("/watch/");
 
   useEffect(() => {
@@ -29,6 +34,10 @@ export default function Layout() {
       </div>
     );
   }
+
+  const initial = (sync.user?.displayName || sync.user?.email || "M")
+    .slice(0, 1)
+    .toUpperCase();
 
   return (
     <div className="app-shell">
@@ -49,9 +58,30 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <Link className="topbar-search" to="/search" aria-label="Search">
-          <SearchIcon />
-        </Link>
+        <div className="topbar-actions">
+          <Link className="topbar-search" to="/search" aria-label="Search">
+            <SearchIcon />
+          </Link>
+          <button
+            type="button"
+            className={`topbar-account ${sync.user ? "signed-in" : ""}`}
+            onClick={() => setAccountOpen(true)}
+            aria-label={sync.user ? "Account and sync" : "Sign in to sync"}
+          >
+            {sync.user ? (
+              sync.user.photoURL ? (
+                <img src={sync.user.photoURL} alt="" />
+              ) : (
+                <span className="topbar-avatar">{initial}</span>
+              )
+            ) : (
+              <>
+                <AccountIcon width={18} height={18} />
+                <span className="account-label">Sign in</span>
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       <main className="page">
@@ -74,6 +104,8 @@ export default function Layout() {
           );
         })}
       </nav>
+
+      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </div>
   );
 }

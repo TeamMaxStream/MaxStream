@@ -8,12 +8,15 @@ import {
   getWatchlist,
   removeFromWatchlist,
   removeProgress,
+  subscribeStorage,
 } from "../lib/storage";
+import { useSyncState } from "../lib/useSyncState";
 import { detailsPath } from "../lib/navigation";
 import ContinueCard from "../components/ContinueCard";
 import { TrashIcon } from "../components/AppIcon";
 
 export default function LibraryPage() {
+  const sync = useSyncState();
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [continueWatching, setContinueWatching] = useState<WatchProgress[]>([]);
 
@@ -23,7 +26,9 @@ export default function LibraryPage() {
   };
 
   useEffect(() => {
-    reload();
+    const refresh = () => reload();
+    refresh();
+    return subscribeStorage(refresh);
   }, []);
 
   const removeWatchlist = (item: WatchlistItem) => {
@@ -40,7 +45,11 @@ export default function LibraryPage() {
     <div className="library-page">
       <div className="page-heading">
         <h1>Library</h1>
-        <p>Your list and progress are saved on this device.</p>
+        <p>
+          {sync.user
+            ? "Synced with your MaxStream account across your devices."
+            : "Your list and progress are saved on this device. Sign in to sync them."}
+        </p>
       </div>
 
       <section className="library-section">
