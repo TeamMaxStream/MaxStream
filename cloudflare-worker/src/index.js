@@ -17,6 +17,7 @@ const NETMIRROR_BASES = ["https://net79.cc", "https://net78.cc", "https://netmir
 const NETMIRROR_BASE = NETMIRROR_BASES[0];
 const NIMBUS_API = "https://h5-api.aoneroom.com";
 const NIMBUS_SITE = "https://moviebox01.com";
+const MEDIA_RELAY = "https://max-stream.vercel.app/api/media";
 const MD5_SHIFTS = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
@@ -238,7 +239,18 @@ export default {
       );
     }
     if (Array.isArray(result.subtitles) && result.subtitles.length > 0) {
-      payload.subtitles = result.subtitles;
+      payload.subtitles = await Promise.all(
+        result.subtitles.map(async (subtitle) => ({
+          ...subtitle,
+          url: await this.createMediaUrl(
+            workerOrigin,
+            subtitle.url,
+            "segment",
+            profile,
+            env.PROXY_SECRET
+          ),
+        }))
+      );
     }
     return payload;
   },
@@ -403,6 +415,18 @@ export default {
   },
 
   async createMediaUrl(workerOrigin, upstreamUrl, kind, profile, secret) {
+    let hostname = "";
+    try {
+      hostname = new URL(upstreamUrl).hostname.toLowerCase();
+    } catch (_) {
+      hostname = "";
+    }
+    if (
+      kind === "segment" &&
+      (hostname === "hakunaymatata.com" || hostname.endsWith(".hakunaymatata.com"))
+    ) {
+      return `${MEDIA_RELAY}?url=${encodeURIComponent(upstreamUrl)}`;
+    }
     const payload = {
       v: 1,
       url: upstreamUrl,
@@ -847,7 +871,7 @@ export default {
     const chosen = this.pickDefaultQuality(qualities) || qualities[0];
     const subtitles = (primary.captions || [])
       .map((entry) => {
-        const url = this.absolutize(entry && entry.url, base);
+        const url = this.absolutize(entry && (entry.raw || entry.url), base);
         if (!url) return null;
         return {
           language: entry.lang || entry.name || "Subtitle",

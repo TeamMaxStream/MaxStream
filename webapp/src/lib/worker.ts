@@ -74,7 +74,11 @@ export async function extractStream({
   });
   if (title.trim()) params.set("title", title.trim());
 
-  const response = await fetch(`${EXTRACTOR_BASE}/api/extract?${params}`, {
+  const endpoint =
+    server === "nimbus"
+      ? `/api/nimbus?${params}`
+      : `${EXTRACTOR_BASE}/api/extract?${params}`;
+  const response = await fetch(endpoint, {
     headers: { Accept: "application/json" },
     signal,
   });
