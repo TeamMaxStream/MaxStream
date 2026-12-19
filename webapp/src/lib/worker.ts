@@ -1,7 +1,7 @@
 import type { MediaType, StreamResult } from "../types";
 
 export const EXTRACTOR_BASE =
-  "https://maxstream-extractor.maxstream123.workers.dev";
+  "https://maxstream-api.maxstream123.workers.dev";
 
 export interface ServerOption {
   id: string;
@@ -31,14 +31,9 @@ export const SERVERS: ServerOption[] = [
     description: "Multiple qualities",
   },
   {
-    id: "goodstream",
-    label: "Goodstream",
+    id: "videasy",
+    label: "Videasy",
     description: "HLS stream",
-  },
-  {
-    id: "2embed",
-    label: "2Embed",
-    description: "Fallback stream",
   },
 ];
 
@@ -56,6 +51,26 @@ export interface ResolveRequest {
   signal?: AbortSignal;
 }
 
+/**
+ * maxstream-api returns direct CDN URLs that require provider headers
+ * (Referer/Origin). Browsers cannot attach those headers to a <video src>,
+ * so relay any hakunaymatata.com URL through our same-origin Vercel media
+ * proxy, which attaches the required headers. Other hosts are left as-is.
+ */
+function relayUrl(url: string): string {
+  if (!url) return url;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "hakunaymatata.com" || host.endsWith(".hakunaymatata.com")) {
+      return `/api/media?url=${encodeURIComponent(url)}`;
+    }
+  } catch {
+    // Not a parseable URL; leave untouched.
+  }
+  return url;
+}
+
 export async function extractStream({
   tmdbId,
   mediaType,
@@ -66,7 +81,7 @@ export async function extractStream({
   signal,
 }: ResolveRequest): Promise<StreamResult> {
   const params = new URLSearchParams({
-    tmdb_id: tmdbId,
+    tmdb: tmdbId,
     type: mediaType,
     season: String(season),
     episode: String(episode),
@@ -74,11 +89,7 @@ export async function extractStream({
   });
   if (title.trim()) params.set("title", title.trim());
 
-  const endpoint =
-    server === "nimbus"
-      ? `/api/nimbus?${params}`
-      : `${EXTRACTOR_BASE}/api/extract?${params}`;
-  const response = await fetch(endpoint, {
+  const response = await fetch(`${EXTRACTOR_BASE}/v1/stream?${params}`, {
     headers: { Accept: "application/json" },
     signal,
   });
@@ -91,10 +102,32 @@ export async function extractStream({
   }
   if (!response.ok || !body?.url) {
     const message =
-      body?.error ||
-      body?.message ||
-      `Stream server returned HTTP ${response.status}`;
+      body?.error || body?.message || `Stream server returned HTTP ${response.status}`;
     throw new Error(message);
   }
-  return body as StreamResult;
+
+  const qualities = Array.isArray(body.qualities)
+    ? body.qualities.map((quality: any) => ({
+        label: quality?.label || "Auto",
+        url: relayUrl(quality?.url || ""),
+        height: quality?.height,
+        codec: quality?.codec,
+      }))
+    : [];
+
+  const subtitles = Array.isArray(body.subtitles)
+    ? body.subtitles.map((subtitle: any) => ({
+        language: subtitle?.language || subtitle?.label || "Subtitle",
+        label: subtitle?.label || subtitle?.language || "Subtitle",
+        url: relayUrl(subtitle?.url || ""),
+      }))
+    : [];
+
+  return {
+    url: relayUrl(body.url),
+    source: body.label || body.provider || server,
+    type: body.type || "direct",
+    qualities,
+    subtitles,
+  } as StreamResult;
 }
