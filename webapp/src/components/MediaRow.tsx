@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Link } from "react-router-dom";
 import type { MediaItem, MediaType } from "../types";
 import MediaCard from "./MediaCard";
 import { ChevronLeftIcon, ChevronRightIcon } from "./AppIcon";
@@ -8,9 +9,10 @@ interface Props {
   items: MediaItem[];
   mediaType?: MediaType;
   loading?: boolean;
+  seeMoreTo?: string;
 }
 
-export default function MediaRow({ title, items, mediaType, loading }: Props) {
+export default function MediaRow({ title, items, mediaType, loading, seeMoreTo }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   const scroll = (direction: number) => {
@@ -25,23 +27,30 @@ export default function MediaRow({ title, items, mediaType, loading }: Props) {
     <section className="media-row">
       <div className="row-head">
         <h2>{title}</h2>
-        <div className="row-arrows">
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => scroll(-1)}
-            aria-label={`Scroll ${title} left`}
-          >
-            <ChevronLeftIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => scroll(1)}
-            aria-label={`Scroll ${title} right`}
-          >
-            <ChevronRightIcon />
-          </button>
+        <div className="row-head-actions">
+          {seeMoreTo && !loading && (
+            <Link className="text-link row-see-more" to={seeMoreTo}>
+              See more
+            </Link>
+          )}
+          <div className="row-arrows">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => scroll(-1)}
+              aria-label={`Scroll ${title} left`}
+            >
+              <ChevronLeftIcon />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => scroll(1)}
+              aria-label={`Scroll ${title} right`}
+            >
+              <ChevronRightIcon />
+            </button>
+          </div>
         </div>
       </div>
       <div className="row-scroller" ref={scrollerRef}>

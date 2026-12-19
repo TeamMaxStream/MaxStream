@@ -157,6 +157,19 @@ export const tmdb = {
   discover: (type: MediaType, params: Record<string, string | number | undefined>) =>
     results(`/discover/${type}`, params),
 
+  providerMovies: (providerId: number | string, page = 1) =>
+    results("/discover/movie", {
+      with_watch_providers: providerId,
+      watch_region: "US",
+      page,
+    }),
+  providerSeries: (providerId: number | string, page = 1) =>
+    results("/discover/tv", {
+      with_watch_providers: providerId,
+      watch_region: "US",
+      page,
+    }),
+
   async details(type: MediaType, id: string | number, signal?: AbortSignal): Promise<TitleDetails> {
     const raw = await getJson<Record<string, any>>(
       `/${type}/${id}`,

@@ -1,0 +1,108 @@
+import type { MediaItem, MediaType } from "../types";
+import { tmdb } from "./tmdb";
+
+export interface ListDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  mediaType?: MediaType;
+  fetchPage: (page: number) => Promise<MediaItem[]>;
+}
+
+const withType = (items: MediaItem[], type: MediaType): MediaItem[] =>
+  items.map((item) => ({ ...item, media_type: type }));
+
+const filterUnreleased = (
+  items: MediaItem[],
+  field: "release_date" | "first_air_date",
+): MediaItem[] => {
+  const today = new Date().toISOString().slice(0, 10);
+  return items.filter((item) => Boolean(item[field] && item[field]! > today));
+};
+
+export const MEDIA_LISTS: Record<string, ListDef> = {
+  "trending-movies": {
+    id: "trending-movies",
+    title: "Trending Movies",
+    subtitle: "Movies trending this week.",
+    mediaType: "movie",
+    fetchPage: (page) => tmdb.trendingMovies(page).then((list) => withType(list, "movie")),
+  },
+  "popular-movies": {
+    id: "popular-movies",
+    title: "Popular Movies",
+    subtitle: "What people are watching now.",
+    mediaType: "movie",
+    fetchPage: (page) => tmdb.popularMovies(page).then((list) => withType(list, "movie")),
+  },
+  "top-rated-movies": {
+    id: "top-rated-movies",
+    title: "Top Rated Movies",
+    subtitle: "The highest rated movies.",
+    mediaType: "movie",
+    fetchPage: (page) => tmdb.topRatedMovies(page).then((list) => withType(list, "movie")),
+  },
+  "coming-soon": {
+    id: "coming-soon",
+    title: "Coming Soon",
+    subtitle: "Movies and series that release soon.",
+    fetchPage: async (page) => {
+      const [movies, series] = await Promise.all([
+        tmdb.upcomingMovies(page),
+        tmdb.upcomingSeries(page),
+      ]);
+      return [
+        ...filterUnreleased(movies, "release_date").map((item) => ({
+          ...item,
+          media_type: "movie" as const,
+        })),
+        ...filterUnreleased(series, "first_air_date").map((item) => ({
+          ...item,
+          media_type: "tv" as const,
+        })),
+      ].sort(() => Math.random() - 0.5);
+    },
+  },
+  "trending-series": {
+    id: "trending-series",
+    title: "Trending Series",
+    subtitle: "Series trending this week.",
+    mediaType: "tv",
+    fetchPage: (page) => tmdb.trendingSeries(page).then((list) => withType(list, "tv")),
+  },
+  "popular-series": {
+    id: "popular-series",
+    title: "Popular Series",
+    subtitle: "The most watched series.",
+    mediaType: "tv",
+    fetchPage: (page) => tmdb.popularSeries(page).then((list) => withType(list, "tv")),
+  },
+  "top-rated-series": {
+    id: "top-rated-series",
+    title: "Top Rated Series",
+    subtitle: "The highest rated series.",
+    mediaType: "tv",
+    fetchPage: (page) => tmdb.topRatedSeries(page).then((list) => withType(list, "tv")),
+  },
+  "on-the-air": {
+    id: "on-the-air",
+    title: "On The Air",
+    subtitle: "Series with episodes airing now.",
+    mediaType: "tv",
+    fetchPage: (page) => tmdb.onTheAirSeries(page).then((list) => withType(list, "tv")),
+  },
+  "airing-today": {
+    id: "airing-today",
+    title: "Airing Today",
+    subtitle: "Series with an episode today.",
+    mediaType: "tv",
+    fetchPage: (page) => tmdb.airingTodaySeries(page).then((list) => withType(list, "tv")),
+  },
+  "upcoming-series": {
+    id: "upcoming-series",
+    title: "Upcoming Series",
+    subtitle: "Series that start soon.",
+    mediaType: "tv",
+    fetchPage: (page) => tmdb.upcomingSeries(page).then((list) => withType(list, "tv")),
+  },
+};

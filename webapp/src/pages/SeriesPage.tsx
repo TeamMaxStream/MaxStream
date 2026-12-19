@@ -86,12 +86,48 @@ export default function SeriesPage() {
     <div className="series-page">
       <HeroBanner items={data.hero} loading={loading} />
       {error && <div className="notice error">{error}</div>}
-      <MediaRow title="Trending Series" items={data.trending} mediaType="tv" loading={loading} />
-      <MediaRow title="Popular Series" items={data.popular} mediaType="tv" loading={loading} />
-      <MediaRow title="On The Air" items={data.onTheAir} mediaType="tv" loading={loading} />
-      <MediaRow title="Airing Today" items={data.airingToday} mediaType="tv" loading={loading} />
-      <MediaRow title="Top Rated Series" items={data.topRated} mediaType="tv" loading={loading} />
-      <MediaRow title="Upcoming Series" items={data.upcoming} mediaType="tv" loading={loading} />
+      <MediaRow
+        title="Trending Series"
+        items={data.trending}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/trending-series"
+      />
+      <MediaRow
+        title="Popular Series"
+        items={data.popular}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/popular-series"
+      />
+      <MediaRow
+        title="On The Air"
+        items={data.onTheAir}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/on-the-air"
+      />
+      <MediaRow
+        title="Airing Today"
+        items={data.airingToday}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/airing-today"
+      />
+      <MediaRow
+        title="Top Rated Series"
+        items={data.topRated}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/top-rated-series"
+      />
+      <MediaRow
+        title="Upcoming Series"
+        items={data.upcoming}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/upcoming-series"
+      />
     </div>
   );
 }

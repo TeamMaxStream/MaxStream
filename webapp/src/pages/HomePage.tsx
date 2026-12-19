@@ -10,18 +10,14 @@ import {
 import HeroBanner from "../components/HeroBanner";
 import MediaRow from "../components/MediaRow";
 import ContinueCard from "../components/ContinueCard";
+import StreamingProviders from "../components/StreamingProviders";
 
 interface HomeData {
   hero: MediaItem[];
   trendingMovies: MediaItem[];
   popularMovies: MediaItem[];
   topRatedMovies: MediaItem[];
-  nowPlaying: MediaItem[];
   comingSoon: MediaItem[];
-  trendingSeries: MediaItem[];
-  popularSeries: MediaItem[];
-  topRatedSeries: MediaItem[];
-  onTheAir: MediaItem[];
 }
 
 const EMPTY: HomeData = {
@@ -29,12 +25,7 @@ const EMPTY: HomeData = {
   trendingMovies: [],
   popularMovies: [],
   topRatedMovies: [],
-  nowPlaying: [],
   comingSoon: [],
-  trendingSeries: [],
-  popularSeries: [],
-  topRatedSeries: [],
-  onTheAir: [],
 };
 
 export default function HomePage() {
@@ -72,22 +63,14 @@ export default function HomePage() {
         popularMovies,
         topRatedMovies,
         upcomingMovies,
-        nowPlaying,
         trendingSeries,
-        popularSeries,
-        topRatedSeries,
-        onTheAir,
         upcomingSeries,
       ] = await Promise.all([
         safe(() => tmdb.trendingMovies()),
         safe(() => tmdb.popularMovies()),
         safe(() => tmdb.topRatedMovies()),
         safe(() => tmdb.upcomingMovies()),
-        safe(() => tmdb.nowPlayingMovies()),
         safe(() => tmdb.trendingSeries()),
-        safe(() => tmdb.popularSeries()),
-        safe(() => tmdb.topRatedSeries()),
-        safe(() => tmdb.onTheAirSeries()),
         safe(() => tmdb.upcomingSeries()),
       ]);
       if (cancelled) return;
@@ -118,11 +101,7 @@ export default function HomePage() {
         .sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
         .slice(0, 5);
 
-      const total =
-        trendingMovies.length +
-        popularMovies.length +
-        trendingSeries.length +
-        popularSeries.length;
+      const total = trendingMovies.length + popularMovies.length;
       if (total === 0) {
         if (!cancelled) {
           setError("Could not load titles from TMDB. Check your network and API key.");
@@ -145,27 +124,7 @@ export default function HomePage() {
           ...item,
           media_type: "movie" as const,
         })),
-        nowPlaying: nowPlaying.map((item) => ({
-          ...item,
-          media_type: "movie" as const,
-        })),
         comingSoon,
-        trendingSeries: trendingSeries.map((item) => ({
-          ...item,
-          media_type: "tv" as const,
-        })),
-        popularSeries: popularSeries.map((item) => ({
-          ...item,
-          media_type: "tv" as const,
-        })),
-        topRatedSeries: topRatedSeries.map((item) => ({
-          ...item,
-          media_type: "tv" as const,
-        })),
-        onTheAir: onTheAir.map((item) => ({
-          ...item,
-          media_type: "tv" as const,
-        })),
       });
       setLoading(false);
     })();
@@ -210,15 +169,35 @@ export default function HomePage() {
         </section>
       )}
 
-      <MediaRow title="Trending Movies" items={data.trendingMovies} mediaType="movie" loading={loading} />
-      <MediaRow title="Popular Movies" items={data.popularMovies} mediaType="movie" loading={loading} />
-      <MediaRow title="Now Playing" items={data.nowPlaying} mediaType="movie" loading={loading} />
-      <MediaRow title="Top Rated Movies" items={data.topRatedMovies} mediaType="movie" loading={loading} />
-      <MediaRow title="Coming Soon" items={data.comingSoon} loading={loading} />
-      <MediaRow title="Trending Series" items={data.trendingSeries} mediaType="tv" loading={loading} />
-      <MediaRow title="Popular Series" items={data.popularSeries} mediaType="tv" loading={loading} />
-      <MediaRow title="On The Air" items={data.onTheAir} mediaType="tv" loading={loading} />
-      <MediaRow title="Top Rated Series" items={data.topRatedSeries} mediaType="tv" loading={loading} />
+      <StreamingProviders />
+
+      <MediaRow
+        title="Trending Movies"
+        items={data.trendingMovies}
+        mediaType="movie"
+        loading={loading}
+        seeMoreTo="/list/trending-movies"
+      />
+      <MediaRow
+        title="Popular Movies"
+        items={data.popularMovies}
+        mediaType="movie"
+        loading={loading}
+        seeMoreTo="/list/popular-movies"
+      />
+      <MediaRow
+        title="Top Rated Movies"
+        items={data.topRatedMovies}
+        mediaType="movie"
+        loading={loading}
+        seeMoreTo="/list/top-rated-movies"
+      />
+      <MediaRow
+        title="Coming Soon"
+        items={data.comingSoon}
+        loading={loading}
+        seeMoreTo="/list/coming-soon"
+      />
     </div>
   );
 }
