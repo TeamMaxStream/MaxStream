@@ -160,7 +160,6 @@ export default function PlayerPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [landscape, setLandscape] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
-  const [orientationSupported, setOrientationSupported] = useState(false);
   const [landscapeWanted, setLandscapeWanted] = useState(false);
   const [physicalLandscape, setPhysicalLandscape] = useState(false);
 
@@ -333,8 +332,7 @@ export default function PlayerPage() {
       }
       await orientation.lock("landscape");
     } catch {
-      // Fall back to a rotated stage layout when the API is not available.
-      setOrientationSupported(false);
+      // The CSS rotated layout takes over when the lock is not available.
     }
   }, []);
 
@@ -759,10 +757,6 @@ export default function PlayerPage() {
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const touchDevice = coarse || noHover || iPad;
     setIsTouchDevice(touchDevice);
-    const orientation = screen.orientation as ScreenOrientation & {
-      lock?: unknown;
-    };
-    setOrientationSupported(Boolean(orientation && typeof orientation.lock === "function"));
     const update = () => {
       const wide = window.innerWidth >= window.innerHeight;
       setPhysicalLandscape(wide);
@@ -1083,6 +1077,14 @@ export default function PlayerPage() {
   // and devices that do not support it.
   const cssLandscape =
     isTouchDevice && landscapeWanted && !physicalLandscape;
+
+  // A fullscreen element is forced to the viewport size, so the CSS rotated
+  // layout can only work when the stage is not in fullscreen.
+  useEffect(() => {
+    if (cssLandscape && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => undefined);
+    }
+  }, [cssLandscape]);
 
   const qualities =
     stream?.qualities && stream.qualities.length > 0
