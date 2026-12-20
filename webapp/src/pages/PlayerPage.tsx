@@ -1078,12 +1078,11 @@ export default function PlayerPage() {
 
   const controlsShown = controlsVisible || Boolean(sheet) || loading || Boolean(fatalError);
 
-  // On touch devices without orientation lock support, rotate the stage with CSS.
+  // Keep the stage sideways when the user wants landscape but the device is
+  // physically upright. This covers devices that ignore the orientation lock
+  // and devices that do not support it.
   const cssLandscape =
-    isTouchDevice &&
-    landscapeWanted &&
-    !orientationSupported &&
-    !physicalLandscape;
+    isTouchDevice && landscapeWanted && !physicalLandscape;
 
   const qualities =
     stream?.qualities && stream.qualities.length > 0
