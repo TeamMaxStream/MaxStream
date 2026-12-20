@@ -4,11 +4,14 @@ import AccountModal from "./AccountModal";
 import { useSyncState } from "../lib/useSyncState";
 import {
   AccountIcon,
+  DownloadIcon,
   HomeIcon,
   LibraryIcon,
   SearchIcon,
   TvIcon,
 } from "./AppIcon";
+
+const APPS_URL = "https://maxstream.top";
 
 const NAV_ITEMS = [
   { to: "/", label: "Home", icon: HomeIcon, end: true },
@@ -59,6 +62,16 @@ export default function Layout() {
           ))}
         </nav>
         <div className="topbar-actions">
+          <a
+            className="topbar-download"
+            href={APPS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Download MaxStream apps"
+          >
+            <DownloadIcon width={18} height={18} />
+            <span>Get apps</span>
+          </a>
           <Link className="topbar-search" to="/search" aria-label="Search">
             <SearchIcon />
           </Link>

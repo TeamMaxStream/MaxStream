@@ -126,6 +126,14 @@ export const RefreshIcon = (props: IconProps) => (
   </svg>
 );
 
+export const DownloadIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M12 3v12" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M5 21h14" />
+  </svg>
+);
+
 export const AccountIcon = (props: IconProps) => (
   <svg {...base(props)}>
     <circle cx="12" cy="8" r="4" />

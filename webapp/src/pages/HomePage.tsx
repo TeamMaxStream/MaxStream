@@ -11,6 +11,7 @@ import HeroBanner from "../components/HeroBanner";
 import MediaRow from "../components/MediaRow";
 import ContinueCard from "../components/ContinueCard";
 import StreamingProviders from "../components/StreamingProviders";
+import AppPromo from "../components/AppPromo";
 
 interface HomeData {
   hero: MediaItem[];
@@ -170,6 +171,8 @@ export default function HomePage() {
       )}
 
       <StreamingProviders />
+
+      <AppPromo />
 
       <MediaRow
         title="Trending Movies"
