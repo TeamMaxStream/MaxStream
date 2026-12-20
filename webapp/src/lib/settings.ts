@@ -1,16 +1,37 @@
 import { notifySettingsChanged } from "./syncHooks";
 
+export type SubtitleSize = "small" | "normal" | "large" | "xlarge";
+
 export interface WebSettings {
   preferredServer: string;
+  preferredQuality: string;
   subtitleLanguage: string;
+  subtitleSize: SubtitleSize;
 }
 
 const SETTINGS_KEY = "maxstream_settings_v1";
 
 export const DEFAULT_SETTINGS: WebSettings = {
   preferredServer: "",
+  preferredQuality: "",
   subtitleLanguage: "",
+  subtitleSize: "normal",
 };
+
+const SUBTITLE_SIZES: SubtitleSize[] = ["small", "normal", "large", "xlarge"];
+
+export function subtitleSizePercent(size: SubtitleSize): number {
+  switch (size) {
+    case "small":
+      return 80;
+    case "large":
+      return 130;
+    case "xlarge":
+      return 160;
+    default:
+      return 100;
+  }
+}
 
 export function getSettings(): WebSettings {
   try {
@@ -20,10 +41,15 @@ export function getSettings(): WebSettings {
     return {
       preferredServer:
         typeof parsed.preferredServer === "string" ? parsed.preferredServer : "",
+      preferredQuality:
+        typeof parsed.preferredQuality === "string" ? parsed.preferredQuality : "",
       subtitleLanguage:
         typeof parsed.subtitleLanguage === "string"
           ? parsed.subtitleLanguage
           : "",
+      subtitleSize: SUBTITLE_SIZES.includes(parsed.subtitleSize as SubtitleSize)
+        ? (parsed.subtitleSize as SubtitleSize)
+        : "normal",
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

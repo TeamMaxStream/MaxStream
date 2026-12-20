@@ -23,14 +23,40 @@ import {
   saveProgress,
 } from "../lib/storage";
 import { detailsPath, watchPath } from "../lib/navigation";
-import { getSettings } from "../lib/settings";
+import {
+  getSettings,
+  saveSettings,
+  subtitleSizePercent,
+  type SubtitleSize,
+} from "../lib/settings";
 import {
   ArrowLeftIcon,
+  FullscreenIcon,
+  PipIcon,
   RefreshIcon,
+  RotateIcon,
   ServerIcon,
 } from "../components/AppIcon";
 
 type ServerStatus = "idle" | "trying" | "ok" | "error";
+
+function pickQualityIndex(result: StreamResult, preferred: string): number {
+  const list =
+    result.qualities && result.qualities.length > 0
+      ? result.qualities
+      : [{ label: "Auto", url: result.url }];
+  if (!preferred.trim()) return 0;
+  const wanted = preferred.trim().toLowerCase();
+  const height = wanted.replace(/p$/, "");
+  const index = list.findIndex((quality) => {
+    const label = (quality.label || "").toLowerCase();
+    if (label.includes(wanted)) return true;
+    return Boolean(quality.height && String(quality.height) === height);
+  });
+  return index >= 0 ? index : 0;
+}
+
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 interface SubtitleTrack {
   label: string;
@@ -85,6 +111,7 @@ export default function PlayerPage() {
   const backLink = detailsPath(mediaType, tmdbId);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const attemptRef = useRef(0);
   const triedRef = useRef<Set<string>>(new Set());
@@ -108,6 +135,22 @@ export default function PlayerPage() {
   const [qualityIndex, setQualityIndex] = useState(0);
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
   const [selectedSubtitle, setSelectedSubtitle] = useState(-1);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [subtitleSize, setSubtitleSize] = useState<SubtitleSize>(
+    () => getSettings().subtitleSize,
+  );
+  const [fullscreen, setFullscreen] = useState(false);
+  const [landscape, setLandscape] = useState(false);
+  const [isPhone, setIsPhone] = useState(false);
+  const [orientationSupported, setOrientationSupported] = useState(false);
+  const pipSupported = useMemo(
+    () =>
+      typeof document !== "undefined" &&
+      Boolean((document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled) &&
+      typeof HTMLVideoElement !== "undefined" &&
+      "requestPictureInPicture" in HTMLVideoElement.prototype,
+    [],
+  );
 
   const title = details?.title || "";
   const currentEpisode = useMemo(
@@ -145,6 +188,79 @@ export default function PlayerPage() {
     }
   }, []);
 
+  const seekBy = useCallback((delta: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const next = Math.max(
+      0,
+      Math.min(duration || video.currentTime + delta, video.currentTime + delta),
+    );
+    try {
+      video.currentTime = next;
+    } catch {
+      // Seeking can fail before metadata; ignore.
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await stageRef.current?.requestFullscreen?.();
+      }
+    } catch {
+      // Fullscreen may be blocked by the browser.
+    }
+  }, []);
+
+  const togglePip = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !pipSupported) return;
+    try {
+      const doc = document as Document & {
+        pictureInPictureElement?: Element | null;
+        exitPictureInPicture?: () => Promise<void>;
+      };
+      if (doc.pictureInPictureElement) {
+        await doc.exitPictureInPicture?.();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      // Picture in picture can be blocked or unsupported for this stream.
+    }
+  }, [pipSupported]);
+
+  const toggleOrientation = useCallback(async () => {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (value: string) => Promise<void>;
+      unlock?: () => void;
+    };
+    if (!orientation || typeof orientation.lock !== "function") return;
+    const stage = stageRef.current;
+    try {
+      if (!landscape) {
+        if (stage && !document.fullscreenElement) {
+          await stage.requestFullscreen?.().catch(() => undefined);
+        }
+        await orientation.lock("landscape");
+        setLandscape(true);
+      } else {
+        try {
+          orientation.unlock?.();
+        } catch {
+          // ignore
+        }
+        await orientation.lock("portrait").catch(() => undefined);
+        setLandscape(false);
+      }
+    } catch {
+      setLandscape(false);
+    }
+  }, [landscape]);
+
   const startServers = useCallback(
     async (list: string[], initial: boolean) => {
       const token = ++attemptRef.current;
@@ -180,7 +296,7 @@ export default function PlayerPage() {
           if (attemptRef.current !== token) return;
           setActiveServer(id);
           setServerStatus((previous) => ({ ...previous, [id]: "ok" }));
-          setQualityIndex(0);
+          setQualityIndex(pickQualityIndex(result, getSettings().preferredQuality));
           setStream(result);
           setLoading(false);
           setStatusMessage("");
@@ -484,6 +600,108 @@ export default function PlayerPage() {
     return () => window.clearTimeout(timer);
   }, [selectedSubtitle, subtitleTracks]);
 
+  // Subtitle text size: browsers style cues through the ::cue pseudo-element.
+  useEffect(() => {
+    let style = document.getElementById("maxstream-cue-style") as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "maxstream-cue-style";
+      document.head.appendChild(style);
+    }
+    style.textContent = `video::cue { font-size: ${subtitleSizePercent(subtitleSize)}%; background: rgba(0, 0, 0, 0.65); }`;
+  }, [subtitleSize]);
+
+  // Keep the chosen speed when the stream or quality changes.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) video.playbackRate = playbackRate;
+  }, [playbackRate, stream, qualityIndex]);
+
+  // Detect phone + orientation support, and track the current orientation.
+  useEffect(() => {
+    const phone =
+      window.matchMedia("(pointer: coarse)").matches &&
+      Math.min(window.innerWidth, window.innerHeight) <= 900;
+    setIsPhone(phone);
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: unknown;
+    };
+    setOrientationSupported(Boolean(orientation && typeof orientation.lock === "function"));
+    const update = () =>
+      setLandscape(Boolean(screen.orientation?.type?.startsWith("landscape")));
+    update();
+    screen.orientation?.addEventListener?.("change", update);
+    return () => screen.orientation?.removeEventListener?.("change", update);
+  }, []);
+
+  useEffect(() => {
+    const handler = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", handler);
+    handler();
+    return () => document.removeEventListener("fullscreenchange", handler);
+  }, []);
+
+  // When the player closes, release the orientation lock and fullscreen.
+  useEffect(() => {
+    return () => {
+      try {
+        (screen.orientation as ScreenOrientation & { unlock?: () => void })?.unlock?.();
+      } catch {
+        // ignore
+      }
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => undefined);
+      }
+    };
+  }, []);
+
+  // Keyboard shortcuts for playback.
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const video = videoRef.current;
+      if (!video) return;
+      const key = event.key.toLowerCase();
+      if (key === " " || key === "k") {
+        event.preventDefault();
+        if (video.paused) video.play().catch(() => undefined);
+        else video.pause();
+      } else if (key === "arrowleft") {
+        event.preventDefault();
+        seekBy(-10);
+      } else if (key === "arrowright") {
+        event.preventDefault();
+        seekBy(10);
+      } else if (key === "arrowup") {
+        event.preventDefault();
+        video.volume = Math.min(1, video.volume + 0.05);
+      } else if (key === "arrowdown") {
+        event.preventDefault();
+        video.volume = Math.max(0, video.volume - 0.05);
+      } else if (key === "f") {
+        event.preventDefault();
+        void toggleFullscreen();
+      } else if (key === "m") {
+        event.preventDefault();
+        video.muted = !video.muted;
+      } else if (key === "p") {
+        event.preventDefault();
+        void togglePip();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [seekBy, toggleFullscreen, togglePip]);
+
   const persistProgress = (force = false) => {
     const video = videoRef.current;
     const data = detailsRef.current;
@@ -525,6 +743,7 @@ export default function PlayerPage() {
   const selectServer = (id: string) => {
     if (loading && serverStatus[id] === "trying") return;
     if (id === activeServer && stream && !loading) return;
+    saveSettings({ preferredServer: id });
     const video = videoRef.current;
     if (video && video.currentTime > 0 && stream) {
       resumeOverrideRef.current = video.currentTime;
@@ -558,6 +777,19 @@ export default function PlayerPage() {
       resumeOverrideRef.current = video.currentTime;
     }
     setQualityIndex(index);
+    const label = stream?.qualities?.[index]?.label;
+    if (label) saveSettings({ preferredQuality: label });
+  };
+
+  const changeSubtitle = (index: number) => {
+    setSelectedSubtitle(index);
+    const track = index >= 0 ? subtitleTracks[index] : undefined;
+    saveSettings({ subtitleLanguage: track ? track.language || track.label : "" });
+  };
+
+  const changeSubtitleSize = (size: SubtitleSize) => {
+    setSubtitleSize(size);
+    saveSettings({ subtitleSize: size });
   };
 
   const handleEnded = () => {
@@ -594,7 +826,7 @@ export default function PlayerPage() {
 
   return (
     <div className="player-page">
-      <div className="player-stage">
+      <div className="player-stage" ref={stageRef}>
         <video
           ref={videoRef}
           className="video-element"
@@ -727,7 +959,7 @@ export default function PlayerPage() {
             <select
               className="select"
               value={selectedSubtitle}
-              onChange={(event) => setSelectedSubtitle(Number(event.target.value))}
+              onChange={(event) => changeSubtitle(Number(event.target.value))}
               disabled={subtitleTracks.length === 0}
             >
               <option value={-1}>Off</option>
@@ -738,7 +970,82 @@ export default function PlayerPage() {
               ))}
             </select>
           </label>
+          <label className="field-label">
+            Subtitle size
+            <select
+              className="select"
+              value={subtitleSize}
+              onChange={(event) => changeSubtitleSize(event.target.value as SubtitleSize)}
+            >
+              <option value="small">Small</option>
+              <option value="normal">Normal</option>
+              <option value="large">Large</option>
+              <option value="xlarge">Extra large</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Speed
+            <select
+              className="select"
+              value={playbackRate}
+              onChange={(event) => setPlaybackRate(Number(event.target.value))}
+            >
+              {PLAYBACK_RATES.map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate === 1 ? "Normal" : `${rate}x`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="player-extras">
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => seekBy(-10)}
+            >
+              −10s
+            </button>
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => seekBy(10)}
+            >
+              +10s
+            </button>
+            {pipSupported && (
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() => void togglePip()}
+              >
+                <PipIcon width={14} height={14} />
+                PiP
+              </button>
+            )}
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => void toggleFullscreen()}
+            >
+              <FullscreenIcon width={14} height={14} />
+              {fullscreen ? "Exit full" : "Fullscreen"}
+            </button>
+            {isPhone && orientationSupported && (
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() => void toggleOrientation()}
+              >
+                <RotateIcon width={14} height={14} />
+                {landscape ? "Portrait" : "Landscape"}
+              </button>
+            )}
+          </div>
           {stream && <p className="source-note">Source: {stream.source}</p>}
+          <p className="source-note">
+            Keys: Space play, ←/→ skip 10s, ↑/↓ volume, F fullscreen, M mute, P
+            picture-in-picture.
+          </p>
         </section>
 
         <section className="player-panel">

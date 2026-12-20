@@ -50,6 +50,14 @@ export default function LibraryPage() {
             ? "Synced with your MaxStream account across your devices."
             : "Your list and progress are saved on this device. Sign in to sync them."}
         </p>
+        <div className="row-actions" style={{ marginTop: 12 }}>
+          <Link className="button secondary small" to="/history">
+            Watch history
+          </Link>
+          <Link className="button secondary small" to="/settings">
+            Settings
+          </Link>
+        </div>
       </div>
 
       <section className="library-section">

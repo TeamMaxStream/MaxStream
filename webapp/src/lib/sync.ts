@@ -301,7 +301,9 @@ function pushSettings(settings: WebSettings): void {
   if (!activeUid) return;
   set(ref(rtdb, settingsPath(activeUid)), {
     preferredServer: settings.preferredServer || "",
+    preferredQuality: settings.preferredQuality || "",
     subtitleLanguage: settings.subtitleLanguage || "",
+    subtitleSize: settings.subtitleSize || "normal",
     updatedAt: Date.now(),
   }).catch((error) => {
     console.warn("Sync: settings push failed", error);
@@ -309,13 +311,20 @@ function pushSettings(settings: WebSettings): void {
 }
 
 function parseCloudSettings(value: Record<string, any> | null): WebSettings {
+  const size = value?.subtitleSize;
   return {
     preferredServer:
       typeof value?.preferredServer === "string" ? value.preferredServer : "",
+    preferredQuality:
+      typeof value?.preferredQuality === "string" ? value.preferredQuality : "",
     subtitleLanguage:
       typeof value?.subtitleLanguage === "string"
         ? value.subtitleLanguage
         : "",
+    subtitleSize:
+      size === "small" || size === "large" || size === "xlarge" || size === "normal"
+        ? size
+        : "normal",
   };
 }
 

@@ -8,6 +8,10 @@ import DetailsPage from "./pages/DetailsPage";
 import PlayerPage from "./pages/PlayerPage";
 import ListPage from "./pages/ListPage";
 import ProviderPage from "./pages/ProviderPage";
+import SettingsPage from "./pages/SettingsPage";
+import HistoryPage from "./pages/HistoryPage";
+import StatusPage from "./pages/StatusPage";
+import AboutPage from "./pages/AboutPage";
 
 export default function App() {
   return (
@@ -22,6 +26,10 @@ export default function App() {
           <Route path="provider/:providerId" element={<ProviderPage />} />
           <Route path="title/:mediaType/:id" element={<DetailsPage />} />
           <Route path="watch/:mediaType/:id" element={<PlayerPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="history" element={<HistoryPage />} />
+          <Route path="status" element={<StatusPage />} />
+          <Route path="about" element={<AboutPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

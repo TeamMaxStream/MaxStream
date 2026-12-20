@@ -8,6 +8,7 @@ import {
   HomeIcon,
   LibraryIcon,
   SearchIcon,
+  SettingsIcon,
   TvIcon,
 } from "./AppIcon";
 
@@ -74,6 +75,9 @@ export default function Layout() {
           </a>
           <Link className="topbar-search" to="/search" aria-label="Search">
             <SearchIcon />
+          </Link>
+          <Link className="topbar-search" to="/settings" aria-label="Settings">
+            <SettingsIcon width={18} height={18} />
           </Link>
           <button
             type="button"

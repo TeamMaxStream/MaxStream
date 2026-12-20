@@ -53,6 +53,38 @@ export function serverLabel(id: string): string {
   return SERVERS.find((server) => server.id === id)?.label || id;
 }
 
+export interface ProviderHealth {
+  id: string;
+  label: string;
+  healthy: boolean;
+  responseMs?: number;
+  error?: string;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  timestamp?: string;
+  providers: ProviderHealth[];
+  summary?: { total: number; healthy: number };
+}
+
+/** Provider reachability from the MaxStream API health endpoint. */
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const response = await fetch(`${EXTRACTOR_BASE}/health`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(`Health check returned HTTP ${response.status}`);
+  }
+  const body = (await response.json()) as HealthResponse;
+  return {
+    ...body,
+    providers: Array.isArray(body.providers) ? body.providers : [],
+  };
+}
+
 export interface ResolveRequest {
   tmdbId: string;
   mediaType: MediaType;
