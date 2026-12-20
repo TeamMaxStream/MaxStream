@@ -9,7 +9,19 @@ export interface ServerOption {
   description: string;
 }
 
+/**
+ * Pseudo-server that lets the API run its own provider chain (NetMirror,
+ * Nimbus, VixSrc, VidLink, Videasy) and return the first working stream with
+ * its qualities and subtitles.
+ */
+export const MAXSTREAM_API_SERVER = "maxstream";
+
 export const SERVERS: ServerOption[] = [
+  {
+    id: MAXSTREAM_API_SERVER,
+    label: "MaxStream API",
+    description: "Automatic: tries every server in order, with qualities and subtitles",
+  },
   {
     id: "netmirror",
     label: "NetMirror",
@@ -85,8 +97,8 @@ export async function extractStream({
     type: mediaType,
     season: String(season),
     episode: String(episode),
-    server,
   });
+  if (server && server !== MAXSTREAM_API_SERVER) params.set("server", server);
   if (title.trim()) params.set("title", title.trim());
 
   const response = await fetch(`${EXTRACTOR_BASE}/v1/stream?${params}`, {
