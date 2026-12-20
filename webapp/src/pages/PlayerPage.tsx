@@ -159,7 +159,7 @@ export default function PlayerPage() {
   );
   const [fullscreen, setFullscreen] = useState(false);
   const [landscape, setLandscape] = useState(false);
-  const [isPhone, setIsPhone] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [orientationSupported, setOrientationSupported] = useState(false);
   const [landscapeWanted, setLandscapeWanted] = useState(false);
   const [physicalLandscape, setPhysicalLandscape] = useState(false);
@@ -749,12 +749,16 @@ export default function PlayerPage() {
     if (video) video.playbackRate = playbackRate;
   }, [playbackRate, stream, qualityIndex]);
 
-  // Detect phone + orientation support, and track the current orientation.
+  // Detect touch devices (phones, tablets, iPads) + orientation support,
+  // and track the current orientation.
   useEffect(() => {
-    const phone =
-      window.matchMedia("(pointer: coarse)").matches &&
-      Math.min(window.innerWidth, window.innerHeight) <= 900;
-    setIsPhone(phone);
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    const noHover = window.matchMedia("(hover: none)").matches;
+    const iPad =
+      /iPad/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const touchDevice = coarse || noHover || iPad;
+    setIsTouchDevice(touchDevice);
     const orientation = screen.orientation as ScreenOrientation & {
       lock?: unknown;
     };
@@ -777,9 +781,10 @@ export default function PlayerPage() {
     };
   }, []);
 
-  // Phones start in landscape. Desktops keep their normal layout.
+  // Touch devices (phones, tablets, iPads) start in landscape.
+  // Desktops keep their normal layout.
   useEffect(() => {
-    if (!isPhone) return;
+    if (!isTouchDevice) return;
     setLandscapeWanted(true);
     void enterLandscape();
     const retry = () => {
@@ -787,7 +792,7 @@ export default function PlayerPage() {
     };
     window.addEventListener("pointerdown", retry, { once: true });
     return () => window.removeEventListener("pointerdown", retry);
-  }, [isPhone, enterLandscape]);
+  }, [isTouchDevice, enterLandscape]);
 
   useEffect(() => {
     const handler = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -796,7 +801,7 @@ export default function PlayerPage() {
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
 
-  // When the player closes, return the phone to portrait and release locks.
+  // When the player closes, return the device to portrait and release locks.
   useEffect(() => {
     return () => {
       const orientation = orientationApi();
@@ -1048,7 +1053,12 @@ export default function PlayerPage() {
   const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (target !== stageRef.current && target !== videoRef.current) return;
-    if (sheet) return;
+    if (sheet || loading || fatalError) return;
+    if (!isPlaying) {
+      setControlsVisible(true);
+      setActivityTick((value) => value + 1);
+      return;
+    }
     setControlsVisible((value) => !value);
     setActivityTick((value) => value + 1);
   };
@@ -1068,9 +1078,12 @@ export default function PlayerPage() {
 
   const controlsShown = controlsVisible || Boolean(sheet) || loading || Boolean(fatalError);
 
-  // On phones without orientation lock support, rotate the stage with CSS.
+  // On touch devices without orientation lock support, rotate the stage with CSS.
   const cssLandscape =
-    isPhone && landscapeWanted && !orientationSupported && !physicalLandscape;
+    isTouchDevice &&
+    landscapeWanted &&
+    !orientationSupported &&
+    !physicalLandscape;
 
   const qualities =
     stream?.qualities && stream.qualities.length > 0
@@ -1087,8 +1100,9 @@ export default function PlayerPage() {
         }`}
         ref={stageRef}
         onClick={handleStageClick}
-        onPointerMove={bumpActivity}
-        onPointerDown={bumpActivity}
+        onPointerMove={(event) => {
+          if (event.pointerType === "mouse") bumpActivity();
+        }}
       >
         <video
           ref={videoRef}
@@ -1260,7 +1274,7 @@ export default function PlayerPage() {
                   <FullscreenIcon width={16} height={16} />
                   <span>{fullscreen ? "Exit full" : "Fullscreen"}</span>
                 </button>
-                {isPhone && (
+                {isTouchDevice && (
                   <button
                     type="button"
                     onClick={() => void toggleOrientation()}
@@ -1448,7 +1462,7 @@ export default function PlayerPage() {
                         <FullscreenIcon width={14} height={14} />
                         {fullscreen ? "Exit full" : "Fullscreen"}
                       </button>
-                      {isPhone && (
+                      {isTouchDevice && (
                         <button
                           type="button"
                           className="button secondary small"
