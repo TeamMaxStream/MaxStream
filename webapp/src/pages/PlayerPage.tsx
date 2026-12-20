@@ -129,6 +129,7 @@ export default function PlayerPage() {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const rotatorRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const attemptRef = useRef(0);
   const triedRef = useRef<Set<string>>(new Set());
@@ -1046,7 +1047,13 @@ export default function PlayerPage() {
 
   const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (target !== stageRef.current && target !== videoRef.current) return;
+    if (
+      target !== stageRef.current &&
+      target !== rotatorRef.current &&
+      target !== videoRef.current
+    ) {
+      return;
+    }
     if (sheet || loading || fatalError) return;
     if (!isPlaying) {
       setControlsVisible(true);
@@ -1078,14 +1085,6 @@ export default function PlayerPage() {
   const cssLandscape =
     isTouchDevice && landscapeWanted && !physicalLandscape;
 
-  // A fullscreen element is forced to the viewport size, so the CSS rotated
-  // layout can only work when the stage is not in fullscreen.
-  useEffect(() => {
-    if (cssLandscape && document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => undefined);
-    }
-  }, [cssLandscape]);
-
   const qualities =
     stream?.qualities && stream.qualities.length > 0
       ? stream.qualities
@@ -1105,6 +1104,7 @@ export default function PlayerPage() {
           if (event.pointerType === "mouse") bumpActivity();
         }}
       >
+        <div className="player-rotator" ref={rotatorRef}>
         <video
           ref={videoRef}
           className="video-element"
@@ -1556,6 +1556,7 @@ export default function PlayerPage() {
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
