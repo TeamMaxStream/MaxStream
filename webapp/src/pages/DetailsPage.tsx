@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Episode, MediaType, TitleDetails } from "../types";
 import {
@@ -19,11 +19,14 @@ import {
   toggleWatchlist,
 } from "../lib/storage";
 import { watchPath } from "../lib/navigation";
+import { MAXSTREAM_API_SERVER, extractStream } from "../lib/worker";
+import { downloadStream, sanitizeFilename } from "../lib/download";
 import MediaRow from "../components/MediaRow";
 import TrailerModal from "../components/TrailerModal";
 import {
   ArrowLeftIcon,
   CheckIcon,
+  DownloadIcon,
   PlayIcon,
   PlusIcon,
 } from "../components/AppIcon";
@@ -43,6 +46,9 @@ export default function DetailsPage() {
   const [selectedSeason, setSelectedSeason] = useState(1);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [downloadNote, setDownloadNote] = useState("");
+  const downloadAbortRef = useRef<AbortController | null>(null);
   const [, setProgressTick] = useState(0);
 
   useEffect(() => {
@@ -116,6 +122,13 @@ export default function DetailsPage() {
     });
   }, [tmdbId, mediaType]);
 
+  useEffect(() => {
+    return () => {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+    };
+  }, []);
+
   if (loading) {
     return (
       <div className="details-page">
@@ -173,6 +186,55 @@ export default function DetailsPage() {
       rating: details.vote_average,
     });
     setInWatchlist(next);
+  };
+
+  const handleDownload = async () => {
+    if (!details || mediaType !== "movie" || downloadProgress !== null) return;
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    setDownloadProgress(0);
+    setDownloadNote("Finding a stream…");
+    try {
+      const result = await extractStream({
+        tmdbId,
+        mediaType,
+        season: 1,
+        episode: 1,
+        server: MAXSTREAM_API_SERVER,
+        title: details.title,
+        signal: controller.signal,
+      });
+      const source = result.url;
+      if (!source) throw new Error("No downloadable stream was found.");
+      const isHls =
+        result.type === "hls" || source.toLowerCase().includes(".m3u8");
+      await downloadStream({
+        url: source,
+        isHls,
+        filename: sanitizeFilename(
+          `${details.title}${year ? ` (${year})` : ""}`,
+        ),
+        signal: controller.signal,
+        onProgress: (progress, detail) => {
+          setDownloadProgress(progress);
+          setDownloadNote(
+            detail || `Downloading… ${Math.round(progress * 100)}%`,
+          );
+        },
+      });
+      setDownloadProgress(null);
+      setDownloadNote("Download saved to your device Downloads folder.");
+    } catch (error) {
+      setDownloadProgress(null);
+      const err = error as Error;
+      setDownloadNote(
+        err?.name === "AbortError"
+          ? "Download cancelled."
+          : err?.message || "Download failed.",
+      );
+    } finally {
+      downloadAbortRef.current = null;
+    }
   };
 
   const seasons = (details.seasons || [])
@@ -267,7 +329,21 @@ export default function DetailsPage() {
                 {inWatchlist ? <CheckIcon width={18} height={18} /> : <PlusIcon width={18} height={18} />}
                 {inWatchlist ? "In watchlist" : "Add to watchlist"}
               </button>
+              {mediaType === "movie" && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => void handleDownload()}
+                  disabled={downloadProgress !== null}
+                >
+                  <DownloadIcon width={18} height={18} />
+                  {downloadProgress !== null
+                    ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                    : "Download"}
+                </button>
+              )}
             </div>
+            {downloadNote && <p className="source-note">{downloadNote}</p>}
           </div>
         </div>
       </div>

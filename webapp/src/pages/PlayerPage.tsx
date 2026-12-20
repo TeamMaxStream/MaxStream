@@ -27,9 +27,11 @@ import {
   subtitleSizePercent,
   type SubtitleSize,
 } from "../lib/settings";
+import { downloadStream, sanitizeFilename } from "../lib/download";
 import {
   ArrowLeftIcon,
   CloseIcon,
+  DownloadIcon,
   FullscreenIcon,
   PauseIcon,
   PipIcon,
@@ -73,6 +75,73 @@ function formatClock(value: number): string {
 }
 
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+interface PlayerSelectOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Custom option list that lives inside the player DOM. Native <select> menus
+ * are drawn by the browser in portrait and ignore the rotated landscape
+ * stage, so the player uses this list instead.
+ */
+function PlayerSelect({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  options: PlayerSelectOption[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = options.find((option) => option.value === value);
+  return (
+    <div className={`player-select ${disabled ? "disabled" : ""}`}>
+      <span className="field-label">{label}</span>
+      <button
+        type="button"
+        className="player-select-toggle"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span>{selected?.label ?? "—"}</span>
+        <span className="player-select-arrow" aria-hidden="true">
+          {open ? "▴" : "▾"}
+        </span>
+      </button>
+      {open && !disabled && (
+        <div className="player-select-options" role="listbox">
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="option"
+              aria-selected={option.value === value}
+              className={`player-select-option ${
+                option.value === value ? "active" : ""
+              }`}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+            >
+              <span>{option.label}</span>
+              {option.value === value && <span aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface SubtitleTrack {
   label: string;
@@ -175,6 +244,9 @@ export default function PlayerPage() {
   const [episodeSeason, setEpisodeSeason] = useState(season);
   const [sheetEpisodes, setSheetEpisodes] = useState<Episode[]>([]);
   const [sheetEpisodesLoading, setSheetEpisodesLoading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [downloadNote, setDownloadNote] = useState("");
+  const downloadAbortRef = useRef<AbortController | null>(null);
 
   const pipSupported = useMemo(
     () =>
@@ -1000,6 +1072,77 @@ export default function PlayerPage() {
     saveSettings({ subtitleLanguage: track ? track.language || track.label : "" });
   };
 
+  // Stop an active download and clear its status when the stream changes or
+  // when the player closes.
+  useEffect(() => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+    setDownloadProgress(null);
+    setDownloadNote("");
+    return () => {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+    };
+  }, [stream]);
+
+  const downloadCurrent = async () => {
+    if (!stream || downloadProgress !== null) return;
+    const quality = stream.qualities?.[qualityIndex];
+    const source = quality?.url || stream.url;
+    if (!source) {
+      setDownloadNote("No stream to download.");
+      return;
+    }
+    const isHls =
+      stream.type === "hls" || source.toLowerCase().includes(".m3u8");
+    const baseTitle = title || "video";
+    const year = details?.releaseDate
+      ? ` (${details.releaseDate.slice(0, 4)})`
+      : "";
+    const qualityLabel =
+      quality?.label && quality.label.toLowerCase() !== "auto"
+        ? ` ${quality.label}`
+        : "";
+    const name =
+      mediaType === "tv"
+        ? `${baseTitle} S${String(season).padStart(2, "0")}E${String(
+            episode,
+          ).padStart(2, "0")}${
+            currentEpisode?.name ? ` - ${currentEpisode.name}` : ""
+          }${qualityLabel}`
+        : `${baseTitle}${year}${qualityLabel}`;
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    setDownloadProgress(0);
+    setDownloadNote("Starting download…");
+    try {
+      await downloadStream({
+        url: source,
+        isHls,
+        filename: sanitizeFilename(name),
+        signal: controller.signal,
+        onProgress: (progress, detail) => {
+          setDownloadProgress(progress);
+          setDownloadNote(
+            detail || `Downloading… ${Math.round(progress * 100)}%`,
+          );
+        },
+      });
+      setDownloadProgress(null);
+      setDownloadNote("Download saved to your device Downloads folder.");
+    } catch (error) {
+      setDownloadProgress(null);
+      const err = error as Error;
+      setDownloadNote(
+        err?.name === "AbortError"
+          ? "Download cancelled."
+          : err?.message || "Download failed.",
+      );
+    } finally {
+      downloadAbortRef.current = null;
+    }
+  };
+
   const changeSubtitleSize = (size: SubtitleSize) => {
     setSubtitleSize(size);
     saveSettings({ subtitleSize: size });
@@ -1369,67 +1512,55 @@ export default function PlayerPage() {
 
                 {sheet === "playback" && (
                   <>
-                    <label className="field-label">
-                      Quality
-                      <select
-                        className="select"
-                        value={qualityIndex}
-                        onChange={(event) => changeQuality(Number(event.target.value))}
-                        disabled={!stream || qualities.length <= 1}
-                      >
-                        {qualities.map((quality, index) => (
-                          <option key={`${quality.label}-${index}`} value={index}>
-                            {quality.label}
-                            {quality.codec ? ` · ${quality.codec}` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field-label">
-                      Subtitles
-                      <select
-                        className="select"
-                        value={selectedSubtitle}
-                        onChange={(event) => changeSubtitle(Number(event.target.value))}
-                        disabled={subtitleTracks.length === 0}
-                      >
-                        <option value={-1}>Off</option>
-                        {subtitleTracks.map((track, index) => (
-                          <option key={`${track.label}-${index}`} value={index}>
-                            {track.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field-label">
-                      Subtitle size
-                      <select
-                        className="select"
-                        value={subtitleSize}
-                        onChange={(event) =>
-                          changeSubtitleSize(event.target.value as SubtitleSize)
-                        }
-                      >
-                        <option value="small">Small</option>
-                        <option value="normal">Normal</option>
-                        <option value="large">Large</option>
-                        <option value="xlarge">Extra large</option>
-                      </select>
-                    </label>
-                    <label className="field-label">
-                      Speed
-                      <select
-                        className="select"
-                        value={playbackRate}
-                        onChange={(event) => setPlaybackRate(Number(event.target.value))}
-                      >
-                        {PLAYBACK_RATES.map((rate) => (
-                          <option key={rate} value={rate}>
-                            {rate === 1 ? "Normal" : `${rate}x`}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <PlayerSelect
+                      label="Quality"
+                      value={String(qualityIndex)}
+                      disabled={!stream || qualities.length <= 1}
+                      options={qualities.map((quality, index) => ({
+                        value: String(index),
+                        label: `${quality.label}${
+                          quality.codec ? ` · ${quality.codec}` : ""
+                        }`,
+                      }))}
+                      onChange={(value) => changeQuality(Number(value))}
+                    />
+                    <PlayerSelect
+                      label="Subtitles"
+                      value={String(selectedSubtitle)}
+                      disabled={subtitleTracks.length === 0}
+                      options={[
+                        { value: "-1", label: "Off" },
+                        ...subtitleTracks.map((track, index) => ({
+                          value: String(index),
+                          label: track.label,
+                        })),
+                      ]}
+                      onChange={(value) => changeSubtitle(Number(value))}
+                    />
+                    <PlayerSelect
+                      label="Subtitle size"
+                      value={subtitleSize}
+                      options={[
+                        { value: "small", label: "Small" },
+                        { value: "normal", label: "Normal" },
+                        { value: "large", label: "Large" },
+                        { value: "xlarge", label: "Extra large" },
+                      ]}
+                      onChange={(value) =>
+                        changeSubtitleSize(value as SubtitleSize)
+                      }
+                    />
+                    <PlayerSelect
+                      label="Speed"
+                      value={String(playbackRate)}
+                      options={PLAYBACK_RATES.map((rate) => ({
+                        value: String(rate),
+                        label: rate === 1 ? "Normal" : `${rate}x`,
+                      }))}
+                      onChange={(value) =>
+                        setPlaybackRate(Number(value))
+                      }
+                    />
                     <div className="player-extras">
                       <button
                         type="button"
@@ -1473,7 +1604,37 @@ export default function PlayerPage() {
                           {landscapeWanted ? "Portrait" : "Landscape"}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => void downloadCurrent()}
+                        disabled={!stream || loading || downloadProgress !== null}
+                      >
+                        <DownloadIcon width={14} height={14} />
+                        {downloadProgress !== null
+                          ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                          : "Download"}
+                      </button>
                     </div>
+                    {downloadProgress !== null && (
+                      <div
+                        className="player-download-bar"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(downloadProgress * 100)}
+                      >
+                        <span
+                          style={{ width: `${Math.round(downloadProgress * 100)}%` }}
+                        />
+                      </div>
+                    )}
+                    {downloadNote && (
+                      <p className="source-note">{downloadNote}</p>
+                    )}
+                    <p className="source-note">
+                      Download saves the video to your device Downloads folder.
+                    </p>
                     <p className="source-note">
                       Keys: Space play, ←/→ skip 10s, ↑/↓ volume, F fullscreen, M
                       mute, P picture-in-picture.
@@ -1484,25 +1645,19 @@ export default function PlayerPage() {
                 {sheet === "episodes" && mediaType === "tv" && (
                   <>
                     {seasons.length > 0 && (
-                      <label className="field-label">
-                        Season
-                        <select
-                          className="select"
-                          value={episodeSeason}
-                          onChange={(event) =>
-                            setEpisodeSeason(Number(event.target.value))
-                          }
-                        >
-                          {seasons.map((seasonItem) => (
-                            <option
-                              key={seasonItem.id}
-                              value={seasonItem.season_number}
-                            >
-                              {seasonItem.name || `Season ${seasonItem.season_number}`}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <PlayerSelect
+                        label="Season"
+                        value={String(episodeSeason)}
+                        options={seasons.map((seasonItem) => ({
+                          value: String(seasonItem.season_number),
+                          label:
+                            seasonItem.name ||
+                            `Season ${seasonItem.season_number}`,
+                        }))}
+                        onChange={(value) =>
+                          setEpisodeSeason(Number(value))
+                        }
+                      />
                     )}
                     {sheetEpisodesLoading ? (
                       <p className="source-note">Loading episodes…</p>
