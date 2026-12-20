@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Link,
   useLocation,
   useNavigate,
   useParams,
@@ -8,7 +7,7 @@ import {
 } from "react-router-dom";
 import Hls from "hls.js";
 import type { Episode, MediaType, StreamResult, TitleDetails } from "../types";
-import { isTmdbConfigured, tmdb } from "../lib/tmdb";
+import { isTmdbConfigured, stillUrl, tmdb } from "../lib/tmdb";
 import {
   EXTRACTOR_BASE,
   SERVERS,
@@ -16,7 +15,6 @@ import {
   serverLabel,
 } from "../lib/worker";
 import {
-  formatDuration,
   getProgress,
   progressKey,
   removeProgress,
@@ -31,14 +29,20 @@ import {
 } from "../lib/settings";
 import {
   ArrowLeftIcon,
+  CloseIcon,
   FullscreenIcon,
+  PauseIcon,
   PipIcon,
+  PlayIcon,
   RefreshIcon,
   RotateIcon,
   ServerIcon,
+  SettingsIcon,
+  VolumeIcon,
 } from "../components/AppIcon";
 
 type ServerStatus = "idle" | "trying" | "ok" | "error";
+type PlayerSheet = "servers" | "playback" | "episodes" | null;
 
 function pickQualityIndex(result: StreamResult, preferred: string): number {
   const list =
@@ -54,6 +58,18 @@ function pickQualityIndex(result: StreamResult, preferred: string): number {
     return Boolean(quality.height && String(quality.height) === height);
   });
   return index >= 0 ? index : 0;
+}
+
+function formatClock(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0:00";
+  const total = Math.floor(value);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (num: number) => String(num).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${minutes}:${pad(seconds)}`;
 }
 
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -89,7 +105,8 @@ function srtToVtt(input: string): string {
       .join(" --> ");
     const content = lines.slice(timeIndex + 1).join("\n");
     if (!content) continue;
-    output.push(String(cue++), timing, content, "");
+    // Lift cues above the in-player controls and safe area.
+    output.push(String(cue++), `${timing} line:86%`, content, "");
   }
   return output.join("\n");
 }
@@ -122,6 +139,7 @@ export default function PlayerPage() {
   const resumeOverrideRef = useRef<number | null>(null);
   const isSwitchingRef = useRef(false);
   const lastSaveRef = useRef(0);
+  const lastActivityRef = useRef(0);
   const startServersRef = useRef<(list: string[], initial: boolean) => Promise<void>>(async () => {});
 
   const [details, setDetails] = useState<TitleDetails | null>(null);
@@ -143,6 +161,21 @@ export default function PlayerPage() {
   const [landscape, setLandscape] = useState(false);
   const [isPhone, setIsPhone] = useState(false);
   const [orientationSupported, setOrientationSupported] = useState(false);
+  const [landscapeWanted, setLandscapeWanted] = useState(false);
+  const [physicalLandscape, setPhysicalLandscape] = useState(false);
+
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [activityTick, setActivityTick] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [muted, setMuted] = useState(false);
+
+  const [sheet, setSheet] = useState<PlayerSheet>(null);
+  const [episodeSeason, setEpisodeSeason] = useState(season);
+  const [sheetEpisodes, setSheetEpisodes] = useState<Episode[]>([]);
+  const [sheetEpisodesLoading, setSheetEpisodesLoading] = useState(false);
+
   const pipSupported = useMemo(
     () =>
       typeof document !== "undefined" &&
@@ -157,9 +190,12 @@ export default function PlayerPage() {
     () => episodes.find((item) => item.episode_number === episode),
     [episodes, episode],
   );
-  const nextEpisode = useMemo(
-    () => episodes.find((item) => item.episode_number === episode + 1),
-    [episodes, episode],
+  const seasons = useMemo(
+    () =>
+      (details?.seasons || [])
+        .filter((item) => item.season_number > 0)
+        .sort((a, b) => a.season_number - b.season_number),
+    [details],
   );
 
   useEffect(() => {
@@ -174,6 +210,14 @@ export default function PlayerPage() {
   useEffect(() => {
     activeServerRef.current = activeServer;
   }, [activeServer]);
+
+  const bumpActivity = useCallback(() => {
+    const now = Date.now();
+    if (now - lastActivityRef.current < 900) return;
+    lastActivityRef.current = now;
+    setControlsVisible(true);
+    setActivityTick((value) => value + 1);
+  }, []);
 
   const stopPlayback = useCallback(() => {
     if (hlsRef.current) {
@@ -191,16 +235,45 @@ export default function PlayerPage() {
   const seekBy = useCallback((delta: number) => {
     const video = videoRef.current;
     if (!video) return;
-    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const total = Number.isFinite(video.duration) ? video.duration : 0;
     const next = Math.max(
       0,
-      Math.min(duration || video.currentTime + delta, video.currentTime + delta),
+      Math.min(total || video.currentTime + delta, video.currentTime + delta),
     );
     try {
       video.currentTime = next;
+      setCurrentTime(next);
     } catch {
       // Seeking can fail before metadata; ignore.
     }
+  }, []);
+
+  const seekTo = useCallback((value: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      video.currentTime = value;
+      setCurrentTime(value);
+    } catch {
+      // Seeking can fail before metadata; ignore.
+    }
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setMuted(video.muted);
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
@@ -233,33 +306,56 @@ export default function PlayerPage() {
     }
   }, [pipSupported]);
 
-  const toggleOrientation = useCallback(async () => {
-    const orientation = screen.orientation as ScreenOrientation & {
+  const orientationApi = () =>
+    screen.orientation as ScreenOrientation & {
       lock?: (value: string) => Promise<void>;
       unlock?: () => void;
     };
-    if (!orientation || typeof orientation.lock !== "function") return;
+
+  const enterLandscape = useCallback(async () => {
+    setLandscapeWanted(true);
     const stage = stageRef.current;
     try {
-      if (!landscape) {
-        if (stage && !document.fullscreenElement) {
-          await stage.requestFullscreen?.().catch(() => undefined);
-        }
-        await orientation.lock("landscape");
-        setLandscape(true);
-      } else {
-        try {
-          orientation.unlock?.();
-        } catch {
-          // ignore
-        }
-        await orientation.lock("portrait").catch(() => undefined);
-        setLandscape(false);
+      if (
+        stage &&
+        !document.fullscreenElement &&
+        typeof stage.requestFullscreen === "function"
+      ) {
+        await stage.requestFullscreen().catch(() => undefined);
       }
     } catch {
-      setLandscape(false);
+      // Fullscreen may be blocked; orientation lock can still work.
     }
-  }, [landscape]);
+    const orientation = orientationApi();
+    try {
+      if (!orientation || typeof orientation.lock !== "function") {
+        throw new Error("Orientation lock is not supported");
+      }
+      await orientation.lock("landscape");
+    } catch {
+      // Fall back to a rotated stage layout when the API is not available.
+      setOrientationSupported(false);
+    }
+  }, []);
+
+  const toggleOrientation = useCallback(async () => {
+    if (landscapeWanted) {
+      setLandscapeWanted(false);
+      const orientation = orientationApi();
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+      try {
+        await orientation?.lock?.("portrait");
+      } catch {
+        // ignore
+      }
+    } else {
+      await enterLandscape();
+    }
+  }, [landscapeWanted, enterLandscape]);
 
   const startServers = useCallback(
     async (list: string[], initial: boolean) => {
@@ -375,6 +471,9 @@ export default function PlayerPage() {
     setFatalError("");
     setLoading(true);
     setStatusMessage("Loading title…");
+    setCurrentTime(0);
+    setDuration(0);
+    setIsPlaying(false);
     stopPlayback();
 
     if (!tmdbId) {
@@ -479,7 +578,7 @@ export default function PlayerPage() {
       if (loadTimer) window.clearTimeout(loadTimer);
       resumeAt();
       video.play().catch(() => {
-        // Autoplay can be blocked; native controls let the user start it.
+        // Autoplay can be blocked; the custom controls let the user start it.
       });
     };
 
@@ -586,18 +685,51 @@ export default function PlayerPage() {
     };
   }, [stream]);
 
+  // Keep the chosen subtitle track active even after PiP, fullscreen or
+  // stream events, because browsers can reset text track modes.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     const apply = () => {
       const list = video.textTracks;
       for (let index = 0; index < list.length; index++) {
-        list[index].mode = index === selectedSubtitle ? "showing" : "disabled";
+        const mode = index === selectedSubtitle ? "showing" : "disabled";
+        if (list[index].mode !== mode) {
+          try {
+            list[index].mode = mode;
+          } catch {
+            // Ignore tracks that cannot change mode yet.
+          }
+        }
       }
     };
+    const reapply = () => {
+      apply();
+      window.setTimeout(apply, 120);
+      window.setTimeout(apply, 500);
+    };
     apply();
-    const timer = window.setTimeout(apply, 150);
-    return () => window.clearTimeout(timer);
+    const timers = [
+      window.setTimeout(apply, 150),
+      window.setTimeout(apply, 700),
+    ];
+    const interval = window.setInterval(apply, 1200);
+    const events = [
+      "loadedmetadata",
+      "loadeddata",
+      "canplay",
+      "playing",
+      "seeked",
+      "enterpictureinpicture",
+      "leavepictureinpicture",
+      "webkitpresentationmodechanged",
+    ];
+    events.forEach((name) => video.addEventListener(name, reapply));
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      window.clearInterval(interval);
+      events.forEach((name) => video.removeEventListener(name, reapply));
+    };
   }, [selectedSubtitle, subtitleTracks]);
 
   // Subtitle text size: browsers style cues through the ::cue pseudo-element.
@@ -627,12 +759,35 @@ export default function PlayerPage() {
       lock?: unknown;
     };
     setOrientationSupported(Boolean(orientation && typeof orientation.lock === "function"));
-    const update = () =>
-      setLandscape(Boolean(screen.orientation?.type?.startsWith("landscape")));
+    const update = () => {
+      const wide = window.innerWidth >= window.innerHeight;
+      setPhysicalLandscape(wide);
+      setLandscape(
+        Boolean(screen.orientation?.type?.startsWith("landscape")) || wide,
+      );
+    };
     update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
     screen.orientation?.addEventListener?.("change", update);
-    return () => screen.orientation?.removeEventListener?.("change", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+      screen.orientation?.removeEventListener?.("change", update);
+    };
   }, []);
+
+  // Phones start in landscape. Desktops keep their normal layout.
+  useEffect(() => {
+    if (!isPhone) return;
+    setLandscapeWanted(true);
+    void enterLandscape();
+    const retry = () => {
+      void enterLandscape();
+    };
+    window.addEventListener("pointerdown", retry, { once: true });
+    return () => window.removeEventListener("pointerdown", retry);
+  }, [isPhone, enterLandscape]);
 
   useEffect(() => {
     const handler = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -641,19 +796,48 @@ export default function PlayerPage() {
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
 
-  // When the player closes, release the orientation lock and fullscreen.
+  // When the player closes, return the phone to portrait and release locks.
   useEffect(() => {
     return () => {
+      const orientation = orientationApi();
       try {
-        (screen.orientation as ScreenOrientation & { unlock?: () => void })?.unlock?.();
+        orientation?.unlock?.();
       } catch {
         // ignore
       }
       if (document.fullscreenElement) {
         document.exitFullscreen?.().catch(() => undefined);
       }
+      try {
+        const result = orientation?.lock?.("portrait");
+        if (result && typeof result.then === "function") {
+          result
+            .then(() => {
+              window.setTimeout(() => {
+                try {
+                  orientation?.unlock?.();
+                } catch {
+                  // ignore
+                }
+              }, 700);
+            })
+            .catch(() => undefined);
+        }
+      } catch {
+        // ignore
+      }
     };
   }, []);
+
+  // Hide controls while playing, unless a sheet is open.
+  useEffect(() => {
+    if (sheet || loading || fatalError || !isPlaying) {
+      setControlsVisible(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setControlsVisible(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [sheet, loading, fatalError, isPlaying, activityTick]);
 
   // Keyboard shortcuts for playback.
   useEffect(() => {
@@ -671,10 +855,11 @@ export default function PlayerPage() {
       const video = videoRef.current;
       if (!video) return;
       const key = event.key.toLowerCase();
-      if (key === " " || key === "k") {
+      if (key === "escape" && sheet) {
+        setSheet(null);
+      } else if (key === " " || key === "k") {
         event.preventDefault();
-        if (video.paused) video.play().catch(() => undefined);
-        else video.pause();
+        togglePlay();
       } else if (key === "arrowleft") {
         event.preventDefault();
         seekBy(-10);
@@ -692,7 +877,7 @@ export default function PlayerPage() {
         void toggleFullscreen();
       } else if (key === "m") {
         event.preventDefault();
-        video.muted = !video.muted;
+        toggleMute();
       } else if (key === "p") {
         event.preventDefault();
         void togglePip();
@@ -700,14 +885,40 @@ export default function PlayerPage() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [seekBy, toggleFullscreen, togglePip]);
+  }, [seekBy, toggleFullscreen, togglePip, togglePlay, toggleMute, sheet]);
+
+  // Fetch episodes for the season picked in the episodes sheet.
+  useEffect(() => {
+    if (sheet !== "episodes" || mediaType !== "tv" || !tmdbId) return;
+    if (episodeSeason === season) {
+      setSheetEpisodes(episodes);
+      setSheetEpisodesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSheetEpisodesLoading(true);
+    tmdb
+      .seasonEpisodes(tmdbId, episodeSeason)
+      .then((list) => {
+        if (!cancelled) setSheetEpisodes(list);
+      })
+      .catch(() => {
+        if (!cancelled) setSheetEpisodes([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSheetEpisodesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sheet, episodeSeason, season, episodes, mediaType, tmdbId]);
 
   const persistProgress = (force = false) => {
     const video = videoRef.current;
     const data = detailsRef.current;
     if (!video || !data) return;
-    const duration = video.duration;
-    if (!Number.isFinite(duration) || duration <= 0) return;
+    const total = video.duration;
+    if (!Number.isFinite(total) || total <= 0) return;
     const now = Date.now();
     if (!force && now - lastSaveRef.current < 4000) return;
     lastSaveRef.current = now;
@@ -729,7 +940,7 @@ export default function PlayerPage() {
       episode,
       episodeTitle: currentEpisodeData?.name,
       position: video.currentTime,
-      duration,
+      duration: total,
       updatedAt: now,
     });
   };
@@ -752,6 +963,7 @@ export default function PlayerPage() {
     const reset: Record<string, ServerStatus> = {};
     for (const server of SERVERS) reset[server.id] = "idle";
     setServerStatus(reset);
+    setSheet(null);
     const order = [id, ...SERVERS.map((server) => server.id).filter((item) => item !== id)];
     void startServers(order, false);
   };
@@ -765,6 +977,7 @@ export default function PlayerPage() {
     const reset: Record<string, ServerStatus> = {};
     for (const server of SERVERS) reset[server.id] = "idle";
     setServerStatus(reset);
+    setFatalError("");
     void startServers(
       SERVERS.map((server) => server.id),
       true,
@@ -793,6 +1006,7 @@ export default function PlayerPage() {
   };
 
   const handleEnded = () => {
+    setIsPlaying(false);
     removeProgress(currentKey);
     if (mediaType === "tv") {
       const next = episodesRef.current.find((item) => item.episode_number === episode + 1);
@@ -803,11 +1017,11 @@ export default function PlayerPage() {
         });
         return;
       }
-      const seasons = (detailsRef.current?.seasons || [])
+      const list = (detailsRef.current?.seasons || [])
         .filter((item) => item.season_number > 0)
         .sort((a, b) => a.season_number - b.season_number);
-      const index = seasons.findIndex((item) => item.season_number === season);
-      const nextSeason = index >= 0 ? seasons[index + 1] : undefined;
+      const index = list.findIndex((item) => item.season_number === season);
+      const nextSeason = index >= 0 ? list[index + 1] : undefined;
       if (nextSeason) {
         navigate(watchPath("tv", tmdbId, nextSeason.season_number, 1), {
           replace: true,
@@ -816,6 +1030,47 @@ export default function PlayerPage() {
       }
     }
   };
+
+  const openEpisodes = () => {
+    setEpisodeSeason(season);
+    setSheet("episodes");
+  };
+
+  const playEpisode = (episodeNumber: number) => {
+    persistProgress(true);
+    setSheet(null);
+    navigate(watchPath("tv", tmdbId, episodeSeason, episodeNumber), {
+      replace: true,
+      state: location.state,
+    });
+  };
+
+  const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target !== stageRef.current && target !== videoRef.current) return;
+    if (sheet) return;
+    setControlsVisible((value) => !value);
+    setActivityTick((value) => value + 1);
+  };
+
+  const handleTimeUpdate = () => {
+    const video = videoRef.current;
+    if (video) setCurrentTime(video.currentTime);
+    persistProgress(false);
+  };
+
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (Number.isFinite(video.duration)) setDuration(video.duration);
+    setCurrentTime(video.currentTime);
+  };
+
+  const controlsShown = controlsVisible || Boolean(sheet) || loading || Boolean(fatalError);
+
+  // On phones without orientation lock support, rotate the stage with CSS.
+  const cssLandscape =
+    isPhone && landscapeWanted && !orientationSupported && !physicalLandscape;
 
   const qualities =
     stream?.qualities && stream.qualities.length > 0
@@ -826,15 +1081,35 @@ export default function PlayerPage() {
 
   return (
     <div className="player-page">
-      <div className="player-stage" ref={stageRef}>
+      <div
+        className={`player-stage ${cssLandscape ? "css-landscape" : ""} ${
+          controlsShown ? "controls-shown" : ""
+        }`}
+        ref={stageRef}
+        onClick={handleStageClick}
+        onPointerMove={bumpActivity}
+        onPointerDown={bumpActivity}
+      >
         <video
           ref={videoRef}
           className="video-element"
-          controls
           playsInline
           preload="metadata"
-          onTimeUpdate={() => persistProgress(false)}
-          onPause={() => persistProgress(true)}
+          onTimeUpdate={handleTimeUpdate}
+          onLoadedMetadata={handleLoadedMetadata}
+          onDurationChange={handleLoadedMetadata}
+          onPlay={() => {
+            setIsPlaying(true);
+            setActivityTick((value) => value + 1);
+          }}
+          onPause={() => {
+            setIsPlaying(false);
+            persistProgress(true);
+          }}
+          onVolumeChange={() => {
+            const video = videoRef.current;
+            if (video) setMuted(video.muted || video.volume === 0);
+          }}
           onEnded={handleEnded}
         >
           {subtitleTracks.map((track, index) => (
@@ -846,22 +1121,6 @@ export default function PlayerPage() {
             />
           ))}
         </video>
-
-        <div className="player-topbar">
-          <button type="button" className="player-back" onClick={goToDetails}>
-            <ArrowLeftIcon width={18} height={18} />
-            Back
-          </button>
-          <div className="player-title-block">
-            <p className="player-title">{details?.title || "Loading…"}</p>
-            {mediaType === "tv" && (
-              <p className="player-subtitle">
-                S{season} E{episode}
-                {currentEpisode ? ` · ${currentEpisode.name}` : ""}
-              </p>
-            )}
-          </div>
-        </div>
 
         {loading && !fatalError && (
           <div className="player-overlay">
@@ -889,205 +1148,399 @@ export default function PlayerPage() {
             </div>
           </div>
         )}
-      </div>
 
-      <div className="player-panels">
-        <section className="player-panel">
-          <h3>
-            <ServerIcon width={18} height={18} />
-            Servers
-          </h3>
-          <div className="server-list">
-            {SERVERS.map((server) => {
-              const state = serverStatus[server.id] || "idle";
-              const isActive = activeServer === server.id && Boolean(stream) && !loading;
-              const stateText =
-                state === "ok"
-                  ? "Ready"
-                  : state === "error"
-                    ? "Failed"
-                    : state === "trying"
-                      ? "Trying…"
-                      : isActive
-                        ? "Playing"
-                        : "Try";
-              return (
-                <button
-                  key={server.id}
-                  type="button"
-                  className={`server-button ${state} ${isActive ? "active" : ""}`}
-                  onClick={() => selectServer(server.id)}
-                  title={server.description}
-                >
-                  <span className="server-name">{server.label}</span>
-                  <span className="server-state">{stateText}</span>
+        {!loading && !fatalError && (
+          <div className="player-controls">
+            <div className="player-controls-top">
+              <button
+                type="button"
+                className="player-icon-button player-back-button"
+                onClick={goToDetails}
+                aria-label="Back"
+              >
+                <ArrowLeftIcon width={20} height={20} />
+              </button>
+              <div className="player-title-block">
+                <p className="player-title">{details?.title || "Loading…"}</p>
+                {mediaType === "tv" && (
+                  <p className="player-subtitle">
+                    S{season} E{episode}
+                    {currentEpisode ? ` · ${currentEpisode.name}` : ""}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="player-controls-center">
+              <button
+                type="button"
+                className="player-icon-button skip"
+                onClick={() => seekBy(-10)}
+                aria-label="Back 10 seconds"
+              >
+                <span className="skip-icon">10</span>
+                <span className="skip-label">Back</span>
+              </button>
+              <button
+                type="button"
+                className="player-icon-button play"
+                onClick={togglePlay}
+                aria-label={isPlaying ? "Pause" : "Play"}
+              >
+                {isPlaying ? (
+                  <PauseIcon width={30} height={30} />
+                ) : (
+                  <PlayIcon width={30} height={30} />
+                )}
+              </button>
+              <button
+                type="button"
+                className="player-icon-button skip"
+                onClick={() => seekBy(10)}
+                aria-label="Forward 10 seconds"
+              >
+                <span className="skip-icon">10</span>
+                <span className="skip-label">Forward</span>
+              </button>
+            </div>
+
+            <div className="player-controls-bottom">
+              <div className="player-progress-row">
+                <span className="player-time">{formatClock(currentTime)}</span>
+                <input
+                  type="range"
+                  className="player-progress"
+                  min={0}
+                  max={duration > 0 ? duration : 0}
+                  step={0.1}
+                  value={duration > 0 ? Math.min(currentTime, duration) : 0}
+                  onChange={(event) => seekTo(Number(event.target.value))}
+                  aria-label="Seek"
+                />
+                <span className="player-time">{formatClock(duration)}</span>
+              </div>
+              <div className="player-controls-buttons">
+                <button type="button" onClick={() => setSheet("servers")}>
+                  <ServerIcon width={16} height={16} />
+                  <span>Servers</span>
                 </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            className="button secondary small"
-            onClick={retry}
-            disabled={loading}
-          >
-            <RefreshIcon width={16} height={16} />
-            Retry all servers
-          </button>
-        </section>
-
-        <section className="player-panel">
-          <h3>Playback</h3>
-          <label className="field-label">
-            Quality
-            <select
-              className="select"
-              value={qualityIndex}
-              onChange={(event) => changeQuality(Number(event.target.value))}
-              disabled={!stream || qualities.length <= 1}
-            >
-              {qualities.map((quality, index) => (
-                <option key={`${quality.label}-${index}`} value={index}>
-                  {quality.label}
-                  {quality.codec ? ` · ${quality.codec}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field-label">
-            Subtitles
-            <select
-              className="select"
-              value={selectedSubtitle}
-              onChange={(event) => changeSubtitle(Number(event.target.value))}
-              disabled={subtitleTracks.length === 0}
-            >
-              <option value={-1}>Off</option>
-              {subtitleTracks.map((track, index) => (
-                <option key={`${track.label}-${index}`} value={index}>
-                  {track.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field-label">
-            Subtitle size
-            <select
-              className="select"
-              value={subtitleSize}
-              onChange={(event) => changeSubtitleSize(event.target.value as SubtitleSize)}
-            >
-              <option value="small">Small</option>
-              <option value="normal">Normal</option>
-              <option value="large">Large</option>
-              <option value="xlarge">Extra large</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Speed
-            <select
-              className="select"
-              value={playbackRate}
-              onChange={(event) => setPlaybackRate(Number(event.target.value))}
-            >
-              {PLAYBACK_RATES.map((rate) => (
-                <option key={rate} value={rate}>
-                  {rate === 1 ? "Normal" : `${rate}x`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="player-extras">
-            <button
-              type="button"
-              className="button secondary small"
-              onClick={() => seekBy(-10)}
-            >
-              −10s
-            </button>
-            <button
-              type="button"
-              className="button secondary small"
-              onClick={() => seekBy(10)}
-            >
-              +10s
-            </button>
-            {pipSupported && (
-              <button
-                type="button"
-                className="button secondary small"
-                onClick={() => void togglePip()}
-              >
-                <PipIcon width={14} height={14} />
-                PiP
-              </button>
-            )}
-            <button
-              type="button"
-              className="button secondary small"
-              onClick={() => void toggleFullscreen()}
-            >
-              <FullscreenIcon width={14} height={14} />
-              {fullscreen ? "Exit full" : "Fullscreen"}
-            </button>
-            {isPhone && orientationSupported && (
-              <button
-                type="button"
-                className="button secondary small"
-                onClick={() => void toggleOrientation()}
-              >
-                <RotateIcon width={14} height={14} />
-                {landscape ? "Portrait" : "Landscape"}
-              </button>
-            )}
-          </div>
-          {stream && <p className="source-note">Source: {stream.source}</p>}
-          <p className="source-note">
-            Keys: Space play, ←/→ skip 10s, ↑/↓ volume, F fullscreen, M mute, P
-            picture-in-picture.
-          </p>
-        </section>
-
-        <section className="player-panel">
-          <h3>{mediaType === "tv" ? "Episode" : "Movie"}</h3>
-          {mediaType === "tv" ? (
-            <>
-              <p className="episode-now">
-                S{season} E{episode}
-                {currentEpisode ? ` · ${currentEpisode.name}` : ""}
-              </p>
-              {currentEpisode?.overview && (
-                <p className="episode-overview">{currentEpisode.overview}</p>
-              )}
-              <div className="row-actions">
-                {nextEpisode && (
-                  <Link
-                    className="button secondary small"
-                    to={watchPath("tv", tmdbId, season, nextEpisode.episode_number)}
-                    replace
-                    state={location.state}
-                    onClick={() => persistProgress(true)}
-                  >
-                    Next episode
-                  </Link>
+                <button type="button" onClick={() => setSheet("playback")}>
+                  <SettingsIcon width={16} height={16} />
+                  <span>Playback</span>
+                </button>
+                {mediaType === "tv" && (
+                  <button type="button" onClick={openEpisodes}>
+                    <PlayIcon width={14} height={14} />
+                    <span>Episodes</span>
+                  </button>
                 )}
                 <button
                   type="button"
-                  className="text-link link-button"
-                  onClick={goToDetails}
+                  onClick={toggleMute}
+                  aria-label={muted ? "Unmute" : "Mute"}
                 >
-                  All episodes
+                  <VolumeIcon width={16} height={16} />
+                  <span>{muted ? "Unmute" : "Mute"}</span>
+                </button>
+                {pipSupported && (
+                  <button
+                    type="button"
+                    onClick={() => void togglePip()}
+                    aria-label="Picture in picture"
+                  >
+                    <PipIcon width={16} height={16} />
+                    <span>PiP</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                >
+                  <FullscreenIcon width={16} height={16} />
+                  <span>{fullscreen ? "Exit full" : "Fullscreen"}</span>
+                </button>
+                {isPhone && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleOrientation()}
+                    aria-label="Rotate screen"
+                  >
+                    <RotateIcon width={16} height={16} />
+                    <span>{landscapeWanted ? "Portrait" : "Landscape"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {sheet && (
+          <div
+            className="player-sheet-backdrop"
+            onClick={(event) => {
+              event.stopPropagation();
+              setSheet(null);
+            }}
+          >
+            <div
+              className="player-sheet"
+              role="dialog"
+              aria-modal="true"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="player-sheet-head">
+                <h3>
+                  {sheet === "servers"
+                    ? "Servers"
+                    : sheet === "playback"
+                      ? "Playback controls"
+                      : "Episodes"}
+                </h3>
+                <button
+                  type="button"
+                  className="player-icon-button"
+                  onClick={() => setSheet(null)}
+                  aria-label="Close"
+                >
+                  <CloseIcon width={18} height={18} />
                 </button>
               </div>
-            </>
-          ) : (
-            <p className="episode-now">
-              {details?.releaseDate?.slice(0, 4)}
-              {details?.runtime ? ` · ${formatDuration(details.runtime * 60)}` : ""}
-              {details?.vote_average ? ` · ★ ${details.vote_average.toFixed(1)}` : ""}
-            </p>
-          )}
-        </section>
+
+              <div className="player-sheet-body">
+                {sheet === "servers" && (
+                  <>
+                    <div className="server-list">
+                      {SERVERS.map((server) => {
+                        const state = serverStatus[server.id] || "idle";
+                        const isActive =
+                          activeServer === server.id && Boolean(stream) && !loading;
+                        const stateText =
+                          state === "ok"
+                            ? "Ready"
+                            : state === "error"
+                              ? "Failed"
+                              : state === "trying"
+                                ? "Trying…"
+                                : isActive
+                                  ? "Playing"
+                                  : "Try";
+                        return (
+                          <button
+                            key={server.id}
+                            type="button"
+                            className={`server-button ${state} ${isActive ? "active" : ""}`}
+                            onClick={() => selectServer(server.id)}
+                            title={server.description}
+                          >
+                            <span className="server-name">{server.label}</span>
+                            <span className="server-state">{stateText}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={retry}
+                      disabled={loading}
+                    >
+                      <RefreshIcon width={16} height={16} />
+                      Retry all servers
+                    </button>
+                    {stream && <p className="source-note">Source: {stream.source}</p>}
+                  </>
+                )}
+
+                {sheet === "playback" && (
+                  <>
+                    <label className="field-label">
+                      Quality
+                      <select
+                        className="select"
+                        value={qualityIndex}
+                        onChange={(event) => changeQuality(Number(event.target.value))}
+                        disabled={!stream || qualities.length <= 1}
+                      >
+                        {qualities.map((quality, index) => (
+                          <option key={`${quality.label}-${index}`} value={index}>
+                            {quality.label}
+                            {quality.codec ? ` · ${quality.codec}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field-label">
+                      Subtitles
+                      <select
+                        className="select"
+                        value={selectedSubtitle}
+                        onChange={(event) => changeSubtitle(Number(event.target.value))}
+                        disabled={subtitleTracks.length === 0}
+                      >
+                        <option value={-1}>Off</option>
+                        {subtitleTracks.map((track, index) => (
+                          <option key={`${track.label}-${index}`} value={index}>
+                            {track.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field-label">
+                      Subtitle size
+                      <select
+                        className="select"
+                        value={subtitleSize}
+                        onChange={(event) =>
+                          changeSubtitleSize(event.target.value as SubtitleSize)
+                        }
+                      >
+                        <option value="small">Small</option>
+                        <option value="normal">Normal</option>
+                        <option value="large">Large</option>
+                        <option value="xlarge">Extra large</option>
+                      </select>
+                    </label>
+                    <label className="field-label">
+                      Speed
+                      <select
+                        className="select"
+                        value={playbackRate}
+                        onChange={(event) => setPlaybackRate(Number(event.target.value))}
+                      >
+                        {PLAYBACK_RATES.map((rate) => (
+                          <option key={rate} value={rate}>
+                            {rate === 1 ? "Normal" : `${rate}x`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="player-extras">
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => seekBy(-10)}
+                      >
+                        −10s
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => seekBy(10)}
+                      >
+                        +10s
+                      </button>
+                      {pipSupported && (
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          onClick={() => void togglePip()}
+                        >
+                          <PipIcon width={14} height={14} />
+                          PiP
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => void toggleFullscreen()}
+                      >
+                        <FullscreenIcon width={14} height={14} />
+                        {fullscreen ? "Exit full" : "Fullscreen"}
+                      </button>
+                      {isPhone && (
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          onClick={() => void toggleOrientation()}
+                        >
+                          <RotateIcon width={14} height={14} />
+                          {landscapeWanted ? "Portrait" : "Landscape"}
+                        </button>
+                      )}
+                    </div>
+                    <p className="source-note">
+                      Keys: Space play, ←/→ skip 10s, ↑/↓ volume, F fullscreen, M
+                      mute, P picture-in-picture.
+                    </p>
+                  </>
+                )}
+
+                {sheet === "episodes" && mediaType === "tv" && (
+                  <>
+                    {seasons.length > 0 && (
+                      <label className="field-label">
+                        Season
+                        <select
+                          className="select"
+                          value={episodeSeason}
+                          onChange={(event) =>
+                            setEpisodeSeason(Number(event.target.value))
+                          }
+                        >
+                          {seasons.map((seasonItem) => (
+                            <option
+                              key={seasonItem.id}
+                              value={seasonItem.season_number}
+                            >
+                              {seasonItem.name || `Season ${seasonItem.season_number}`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {sheetEpisodesLoading ? (
+                      <p className="source-note">Loading episodes…</p>
+                    ) : sheetEpisodes.length === 0 ? (
+                      <p className="source-note">No episodes found for this season.</p>
+                    ) : (
+                      <div className="player-episode-list">
+                        {sheetEpisodes.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`player-episode ${
+                              item.episode_number === episode &&
+                              episodeSeason === season
+                                ? "active"
+                                : ""
+                            }`}
+                            onClick={() => playEpisode(item.episode_number)}
+                          >
+                            {item.still_path ? (
+                              <img
+                                className="player-episode-still"
+                                src={stillUrl(item.still_path)}
+                                alt=""
+                                loading="lazy"
+                              />
+                            ) : (
+                              <span className="player-episode-num">
+                                {item.episode_number}
+                              </span>
+                            )}
+                            <span className="player-episode-info">
+                              <strong>
+                                {item.episode_number}. {item.name}
+                              </strong>
+                              <span className="player-episode-meta">
+                                {[item.air_date, item.runtime ? `${item.runtime} min` : ""]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                              {item.overview && <small>{item.overview}</small>}
+                            </span>
+                            <PlayIcon width={16} height={16} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

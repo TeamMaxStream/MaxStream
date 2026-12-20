@@ -182,6 +182,13 @@ export const FullscreenIcon = (props: IconProps) => (
   </svg>
 );
 
+export const PauseIcon = (props: IconProps) => (
+  <svg {...base({ fill: "currentColor", stroke: "none", ...props })}>
+    <rect x="6" y="4" width="4" height="16" rx="1" />
+    <rect x="14" y="4" width="4" height="16" rx="1" />
+  </svg>
+);
+
 export const PipIcon = (props: IconProps) => (
   <svg {...base(props)}>
     <rect x="2" y="4" width="20" height="16" rx="2" />

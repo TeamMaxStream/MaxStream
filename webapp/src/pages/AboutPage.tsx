@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { GITHUB_REPO, RELEASES_URL, SITE_URL, WEB_VERSION } from "../lib/version";
 import { DownloadIcon, InfoIcon } from "../components/AppIcon";
+import ReleaseNotes from "../components/ReleaseNotes";
 
 interface LatestRelease {
   tag_name?: string;
@@ -126,7 +127,9 @@ export default function AboutPage() {
                 ? ` · ${new Date(release.published_at).toLocaleDateString()}`
                 : ""}
             </p>
-            <div className="about-notes">{notes || "No release notes."}</div>
+            <div className="about-notes">
+              {notes ? <ReleaseNotes text={notes} /> : "No release notes."}
+            </div>
             <a
               className="text-link"
               href={release.html_url || RELEASES_URL}
