@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CloseIcon } from "./AppIcon";
 import { useSyncState } from "../lib/useSyncState";
 import {
+  createSyncProfile,
+  renameSyncProfile,
   selectSyncProfile,
   signInEmail,
   signInGoogle,
@@ -41,6 +43,15 @@ export default function AccountModal({ open, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const [settings, setSettings] = useState<WebSettings>(() => getSettings());
+  const [newProfileName, setNewProfileName] = useState("");
+  const [newProfileKids, setNewProfileKids] = useState(false);
+  const [renameProfileName, setRenameProfileName] = useState("");
+  const activeProfile = sync.profiles.find(
+    (profile) => profile.id === sync.profileId,
+  );
+  useEffect(() => {
+    setRenameProfileName(activeProfile?.name || "");
+  }, [activeProfile?.id, activeProfile?.name]);
 
   useEffect(() => {
     if (!open) return;
@@ -157,6 +168,68 @@ export default function AccountModal({ open, onClose }: Props) {
                 </select>
               </label>
             )}
+
+            <div className="account-profile-tools">
+              <h3>Profiles</h3>
+              {sync.profileId && (
+                <label className="account-field">
+                  Rename selected profile
+                  <div className="account-inline">
+                    <input
+                      type="text"
+                      value={renameProfileName}
+                      onChange={(event) => setRenameProfileName(event.target.value)}
+                      disabled={busy}
+                    />
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={busy || !renameProfileName.trim()}
+                      onClick={() =>
+                        void run(() =>
+                          renameSyncProfile(sync.profileId!, renameProfileName),
+                        )
+                      }
+                    >
+                      Rename
+                    </button>
+                  </div>
+                </label>
+              )}
+              <label className="account-field">
+                New profile name
+                <input
+                  type="text"
+                  value={newProfileName}
+                  onChange={(event) => setNewProfileName(event.target.value)}
+                  placeholder="Profile name"
+                  disabled={busy}
+                />
+              </label>
+              <label className="account-field account-checkbox">
+                <input
+                  type="checkbox"
+                  checked={newProfileKids}
+                  onChange={(event) => setNewProfileKids(event.target.checked)}
+                  disabled={busy}
+                />
+                Kids profile
+              </label>
+              <button
+                type="button"
+                className="button secondary account-action"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await createSyncProfile(newProfileName, newProfileKids);
+                    setNewProfileName("");
+                    setNewProfileKids(false);
+                  })
+                }
+              >
+                Create profile
+              </button>
+            </div>
 
             <div className="account-settings">
               <h3>Playback settings</h3>

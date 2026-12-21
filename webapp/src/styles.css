@@ -1935,6 +1935,41 @@ img {
   border-color: var(--primary);
 }
 
+.account-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.account-inline input {
+  flex: 1;
+}
+
+.account-checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-checkbox input {
+  width: auto;
+}
+
+.account-profile-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.account-profile-tools h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
 .account-error {
   margin: 0;
   padding: 8px 10px;

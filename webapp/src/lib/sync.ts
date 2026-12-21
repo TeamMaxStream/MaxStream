@@ -665,6 +665,54 @@ export async function selectSyncProfile(profileId: string): Promise<void> {
   await startProfileSync(authUser, state.profiles, profileId, false);
 }
 
+export async function createSyncProfile(
+  name: string,
+  isKids = false,
+): Promise<SyncProfile | null> {
+  if (!authUser || !state.user) return null;
+  if (state.profiles.length >= 5) return null;
+  const trimmed = name.trim() || `Profile ${state.profiles.length + 1}`;
+  const id = `p_${Date.now()}_${Math.floor(Math.random() * 100000)
+    .toString()
+    .padStart(5, "0")}`;
+  const profile: SyncProfile = {
+    id,
+    name: trimmed,
+    createdAt: new Date().toISOString(),
+    isKids,
+  };
+  await set(ref(rtdb, `users/${state.user.uid}/profiles/${id}`), {
+    id,
+    name: trimmed,
+    avatar: { colorIndex: 0, iconCodePoint: 0xe4ff },
+    isKids,
+    createdAt: profile.createdAt,
+  });
+  const profiles = [...state.profiles, profile].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  );
+  setState({ profiles });
+  await selectSyncProfile(id);
+  return profile;
+}
+
+export async function renameSyncProfile(
+  profileId: string,
+  name: string,
+): Promise<void> {
+  if (!authUser || !state.user) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  const profile = state.profiles.find((item) => item.id === profileId);
+  if (!profile) return;
+  await set(ref(rtdb, `users/${state.user.uid}/profiles/${profileId}/name`), trimmed);
+  setState({
+    profiles: state.profiles.map((item) =>
+      item.id === profileId ? { ...item, name: trimmed } : item,
+    ),
+  });
+}
+
 export function friendlyAuthError(error: unknown): string {
   const code = (error as { code?: string })?.code || "";
   switch (code) {
