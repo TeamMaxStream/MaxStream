@@ -616,6 +616,22 @@ async function decryptAes128(
   return new Uint8Array(plain);
 }
 
+async function openFolderWritable(filename: string): Promise<any | null> {
+  if (!saveFolderHandle) return null;
+  if (typeof saveFolderHandle.requestPermission === "function") {
+    const permission = await saveFolderHandle.requestPermission({
+      mode: "readwrite",
+    });
+    if (permission !== "granted") {
+      throw new Error("Write permission was not granted for the save folder.");
+    }
+  }
+  const fileHandle = await saveFolderHandle.getFileHandle(filename, {
+    create: true,
+  });
+  return fileHandle.createWritable();
+}
+
 async function downloadDirectInPage(
   url: string,
   filename: string,
@@ -624,65 +640,95 @@ async function downloadDirectInPage(
 ) {
   const taskId = createDownloadTask(`${filename}.mp4`, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0 });
+  let writable: any = null;
+  let streamedToFolder = false;
   try {
     const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(`Download failed with HTTP ${response.status}`);
-  }
-  const total = Number(response.headers.get("Content-Length") || 0);
-  const chunks: Uint8Array[] = [];
-  let received = 0;
+    if (!response.ok) {
+      throw new Error(`Download failed with HTTP ${response.status}`);
+    }
+    const total = Number(response.headers.get("Content-Length") || 0);
+    const chunks: Uint8Array[] = [];
+    let received = 0;
 
-  if (response.body) {
-    const reader = response.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      chunks.push(value);
-      received += value.byteLength;
-      const progress = total > 0 ? Math.min(0.99, received / total) : 0;
-      onProgress?.(
-        progress,
-        total > 0
-          ? `Downloading… ${Math.round((received / total) * 100)}%`
-          : "Downloading…",
-      );
-      updateDownloadTask(taskId, {
-        status: "downloading",
-        progress,
-        detail:
+    // When a save folder is chosen, stream bytes straight to disk instead of
+    // buffering the whole video in memory (which fails for large files).
+    if (saveFolderHandle) {
+      writable = await openFolderWritable(`${filename}.mp4`);
+      streamedToFolder = true;
+    }
+
+    if (response.body) {
+      const reader = response.body.getReader();
+      for (;;) {
+        if (signal?.aborted) {
+          throw new DOMException("Download cancelled.", "AbortError");
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        if (writable) {
+          await writable.write(value);
+        } else {
+          chunks.push(value);
+        }
+        received += value.byteLength;
+        const progress = total > 0 ? Math.min(0.99, received / total) : 0;
+        const detail =
           total > 0
             ? `Downloading… ${Math.round((received / total) * 100)}%`
-            : "Downloading…",
-      });
+            : "Downloading…";
+        onProgress?.(progress, detail);
+        updateDownloadTask(taskId, {
+          status: "downloading",
+          progress,
+          detail,
+        });
+      }
+    } else {
+      const buffer = new Uint8Array(await response.arrayBuffer());
+      if (writable) {
+        await writable.write(buffer);
+      } else {
+        chunks.push(buffer);
+      }
+      received = buffer.byteLength;
+      onProgress?.(0.99, "Saving…");
+      updateDownloadTask(taskId, { status: "downloading", progress: 0.99, detail: "Saving…" });
     }
-  } else {
-    const buffer = new Uint8Array(await response.arrayBuffer());
-    chunks.push(buffer);
-    received = buffer.byteLength;
-    onProgress?.(0.99, "Saving…");
-    updateDownloadTask(taskId, { status: "downloading", progress: 0.99, detail: "Saving…" });
-  }
 
-  if (received === 0) {
-    throw new Error("The stream returned no data.");
-  }
+    if (received === 0) {
+      throw new Error("The stream returned no data.");
+    }
 
-  const contentType = response.headers.get("Content-Type") || "";
-  const mime = contentType.toLowerCase().startsWith("video/")
-    ? contentType.split(";")[0]
-    : "video/mp4";
-  const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
-  const blob = new Blob(parts, { type: mime });
-  await saveBlob(blob, `${filename}.mp4`);
-  onProgress?.(1, "Saved to device Downloads.");
-  updateDownloadTask(taskId, {
-    status: "completed",
-    progress: 1,
-    detail: "Saved",
-  });
+    if (writable) {
+      await writable.close();
+      writable = null;
+    } else {
+      const contentType = response.headers.get("Content-Type") || "";
+      const mime = contentType.toLowerCase().startsWith("video/")
+        ? contentType.split(";")[0]
+        : "video/mp4";
+      const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
+      const blob = new Blob(parts, { type: mime });
+      await saveBlob(blob, `${filename}.mp4`);
+    }
+
+    onProgress?.(1, "Saved to device Downloads.");
+    updateDownloadTask(taskId, {
+      status: "completed",
+      progress: 1,
+      detail: "Saved",
+    });
   } catch (error) {
+    if (writable) {
+      try {
+        await writable.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+      writable = null;
+    }
     const err = error as Error;
     updateDownloadTask(taskId, {
       status: err?.name === "AbortError" ? "cancelled" : "failed",
@@ -700,6 +746,7 @@ async function downloadHls(
 ) {
   const taskId = createDownloadTask(filename, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0, detail: "Reading playlist…" });
+  let writable: any = null;
   try {
     onProgress?.(0, "Reading playlist…");
   let playlistUrl = url;
@@ -729,11 +776,17 @@ async function downloadHls(
   const total = media.segments.length;
   const keyCache = new Map<string, Uint8Array>();
   const parts: Uint8Array[] = [];
+  const extension = media.isFmp4 ? "mp4" : "ts";
+  if (saveFolderHandle) {
+    writable = await openFolderWritable(`${filename}.${extension}`);
+  }
 
   onProgress?.(0.01, `Downloading 0 of ${total} parts…`);
 
   if (media.mapUrl) {
-    parts.push(await fetchBytes(media.mapUrl, signal));
+    const mapData = await fetchBytes(media.mapUrl, signal);
+    if (writable) await writable.write(mapData);
+    else parts.push(mapData);
   }
 
   for (let index = 0; index < media.segments.length; index += 1) {
@@ -751,7 +804,8 @@ async function downloadHls(
       const iv = segment.key.iv || sequenceIv(segment.sequence);
       data = await decryptAes128(data, keyBytes, iv);
     }
-    parts.push(data);
+    if (writable) await writable.write(data);
+    else parts.push(data);
     const progress = 0.01 + ((index + 1) / total) * 0.98;
     const clamped = Math.min(0.99, progress);
     onProgress?.(
@@ -765,12 +819,16 @@ async function downloadHls(
     });
   }
 
-  const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
-  const extension = media.isFmp4 ? "mp4" : "ts";
-  const blob = new Blob(blobParts, {
-    type: media.isFmp4 ? "video/mp4" : "video/mp2t",
-  });
-  await saveBlob(blob, `${filename}.${extension}`);
+  if (writable) {
+    await writable.close();
+    writable = null;
+  } else {
+    const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
+    const blob = new Blob(blobParts, {
+      type: media.isFmp4 ? "video/mp4" : "video/mp2t",
+    });
+    await saveBlob(blob, `${filename}.${extension}`);
+  }
   updateDownloadTask(taskId, {
     filename: `${filename}.${extension}`,
     status: "completed",
@@ -779,6 +837,14 @@ async function downloadHls(
   });
   onProgress?.(1, "Saved to device Downloads.");
   } catch (error) {
+    if (writable) {
+      try {
+        await writable.abort();
+      } catch {
+        // Ignore abort errors.
+      }
+      writable = null;
+    }
     const err = error as Error;
     updateDownloadTask(taskId, {
       status: err?.name === "AbortError" ? "cancelled" : "failed",
