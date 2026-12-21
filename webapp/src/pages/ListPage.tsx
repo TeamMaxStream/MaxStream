@@ -157,8 +157,8 @@ function ListContent({
               );
             })}
           </div>
-          <div className="list-footer" ref={sentinelRef}>
-            {loadingMore ? (
+          <div className="list-footer" ref={isComingSoon ? undefined : sentinelRef}>
+            {isComingSoon ? null : loadingMore ? (
               <div className="list-loading">
                 <span className="spinner small" />
                 <span>Loading more…</span>
