@@ -1,19 +1,36 @@
 /**
  * Download a movie or episode stream to the device Downloads folder.
  *
- * Direct MP4 streams are fetched as one file. HLS streams are fetched playlist
- * by playlist: the best variant is picked, every segment is fetched (AES-128
- * encrypted segments are decrypted with Web Crypto), and the parts are joined
- * into one playable file. The final file is handed to the browser download
- * manager, so it lands in the device Downloads folder just like any other
- * download.
+ * Direct MP4 streams use the browser download manager: the media relay
+ * (/api/media) sends Content-Disposition: attachment, so Chrome saves the file
+ * itself, shows progress in the downloads list and keeps the video out of page
+ * memory. Subtitles are sent to the same download list.
+ *
+ * HLS streams are fetched playlist by playlist in the page: the best variant is
+ * picked, every segment is fetched (AES-128 encrypted segments are decrypted
+ * with Web Crypto), and the parts are joined into one playable file before it
+ * is handed to the browser download manager.
  */
+
+import type { StreamSubtitle } from "../types";
+
+const PROXY_PATH = "/api/media";
+const ALLOWED_HOSTS = new Set([
+  "hakunaymatata.com",
+  "net79.cc",
+  "net78.cc",
+  "netmirror.movie",
+]);
+const NOTIFY_ICON = "/app-icon.png";
+
+export type DownloadOutcome = "started" | "saved";
 
 export interface DownloadOptions {
   url: string;
   /** File name without extension. */
   filename: string;
   isHls?: boolean;
+  subtitles?: StreamSubtitle[];
   signal?: AbortSignal;
   /** Progress from 0 to 1, with an optional status line. */
   onProgress?: (progress: number, detail?: string) => void;
@@ -26,6 +43,146 @@ export function sanitizeFilename(name: string): string {
     .trim()
     .replace(/\.+$/, "");
   return (cleaned || "MaxStream-video").slice(0, 120);
+}
+
+function canProxy(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return (
+    ALLOWED_HOSTS.has(host) ||
+    host === "hakunaymatata.com" ||
+    host.endsWith(".hakunaymatata.com")
+  );
+}
+
+/**
+ * Build a same-origin download link for the media relay. Returns null when the
+ * URL cannot go through the relay.
+ */
+function buildProxyDownloadUrl(rawUrl: string, filename: string): string | null {
+  if (!rawUrl) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (parsed.origin === window.location.origin && parsed.pathname === PROXY_PATH) {
+    const target = parsed.searchParams.get("url");
+    if (!target) return null;
+    try {
+      if (!canProxy(new URL(target))) return null;
+    } catch {
+      return null;
+    }
+    const params = new URLSearchParams();
+    params.set("url", target);
+    params.set("name", filename);
+    return `${PROXY_PATH}?${params.toString()}`;
+  }
+  if (parsed.protocol === "https:" && canProxy(parsed)) {
+    const params = new URLSearchParams();
+    params.set("url", parsed.href);
+    params.set("name", filename);
+    return `${PROXY_PATH}?${params.toString()}`;
+  }
+  return null;
+}
+
+/** Click a download link. Must run inside the click event (user gesture). */
+function clickDownload(href: string) {
+  const link = document.createElement("a");
+  link.href = href;
+  // No download attribute: the relay sends Content-Disposition with the name.
+  link.rel = "noopener";
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/** Ask for notification permission while the click gesture is still active. */
+export function requestDownloadNotifications() {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  try {
+    if (Notification.permission === "default") {
+      void Notification.requestPermission().catch(() => undefined);
+    }
+  } catch {
+    // Notifications are optional.
+  }
+}
+
+async function showNotification(title: string, body: string, tag: string) {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  const options: NotificationOptions = {
+    body,
+    icon: NOTIFY_ICON,
+    badge: NOTIFY_ICON,
+    tag,
+  };
+  try {
+    const registration =
+      "serviceWorker" in navigator
+        ? await navigator.serviceWorker.getRegistration()
+        : undefined;
+    if (registration) {
+      await registration.showNotification(title, options);
+      return;
+    }
+  } catch {
+    // Fall through to the constructor.
+  }
+  try {
+    new Notification(title, options);
+  } catch {
+    // Some browsers only allow service worker notifications.
+  }
+}
+
+function subtitleExtension(rawUrl: string): string {
+  let candidate = rawUrl;
+  try {
+    const parsed = new URL(candidate, window.location.origin);
+    const inner = parsed.searchParams.get("url");
+    if (inner) candidate = inner;
+  } catch {
+    // Keep the original URL.
+  }
+  try {
+    const path = new URL(candidate, window.location.origin).pathname.toLowerCase();
+    for (const ext of [".vtt", ".srt", ".ass", ".ssa", ".ttml", ".json"]) {
+      if (path.endsWith(ext)) return ext;
+    }
+  } catch {
+    // Use the default extension.
+  }
+  return ".srt";
+}
+
+/**
+ * Send subtitle tracks to the browser download list next to the video. Only
+ * relayable URLs are used, and every click stays inside the user gesture.
+ */
+function downloadSubtitlesNatively(
+  subtitles: StreamSubtitle[] | undefined,
+  filename: string,
+) {
+  if (!subtitles || subtitles.length === 0) return;
+  const used = new Set<string>();
+  for (let index = 0; index < subtitles.length; index += 1) {
+    const track = subtitles[index];
+    if (!track?.url) continue;
+    const extension = subtitleExtension(track.url);
+    const label = sanitizeFilename(
+      track.language || track.label || `subtitle ${index + 1}`,
+    );
+    let name = `${filename} - ${label}${extension}`;
+    if (used.has(name)) name = `${filename} - ${label} ${index + 1}${extension}`;
+    used.add(name);
+    const href = buildProxyDownloadUrl(track.url, name);
+    if (href) clickDownload(href);
+  }
 }
 
 function saveBlob(blob: Blob, filename: string) {
@@ -236,8 +393,7 @@ async function fetchBytes(
 }
 
 async function fetchKey(url: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const bytes = await fetchBytes(url, signal);
-  return bytes;
+  return fetchBytes(url, signal);
 }
 
 async function decryptAes128(
@@ -260,7 +416,7 @@ async function decryptAes128(
   return new Uint8Array(plain);
 }
 
-async function downloadDirect(
+async function downloadDirectInPage(
   url: string,
   filename: string,
   onProgress: DownloadOptions["onProgress"],
@@ -304,9 +460,7 @@ async function downloadDirect(
   const mime = contentType.toLowerCase().startsWith("video/")
     ? contentType.split(";")[0]
     : "video/mp4";
-  const parts: BlobPart[] = chunks.map(
-    (chunk) => chunk as unknown as BlobPart,
-  );
+  const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
   const blob = new Blob(parts, { type: mime });
   saveBlob(blob, `${filename}.mp4`);
   onProgress?.(1, "Saved to device Downloads.");
@@ -376,9 +530,7 @@ async function downloadHls(
     );
   }
 
-  const blobParts: BlobPart[] = parts.map(
-    (part) => part as unknown as BlobPart,
-  );
+  const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
   const extension = media.isFmp4 ? "mp4" : "ts";
   const blob = new Blob(blobParts, {
     type: media.isFmp4 ? "video/mp4" : "video/mp2t",
@@ -387,18 +539,65 @@ async function downloadHls(
   onProgress?.(1, "Saved to device Downloads.");
 }
 
-export async function downloadStream({
+/**
+ * Start a download. Call this directly from a click handler so Chrome keeps
+ * the user gesture for the download manager. Direct MP4 streams resolve as
+ * "started" right away; HLS streams resolve as "saved" after the joined file
+ * is handed to the browser.
+ */
+export function startDownload({
   url,
   filename,
   isHls,
+  subtitles,
   signal,
   onProgress,
-}: DownloadOptions): Promise<void> {
-  if (!url) throw new Error("No stream URL to download.");
+}: DownloadOptions): Promise<DownloadOutcome> {
+  if (!url) return Promise.reject(new Error("No stream URL to download."));
   const hls = Boolean(isHls) || /\.m3u8(\?|#|$)/i.test(url);
-  if (hls) {
-    await downloadHls(url, filename, onProgress, signal);
-  } else {
-    await downloadDirect(url, filename, onProgress, signal);
+  requestDownloadNotifications();
+
+  if (!hls) {
+    const videoHref = buildProxyDownloadUrl(url, `${filename}.mp4`);
+    if (videoHref) {
+      // Keep these clicks synchronous inside the user click gesture.
+      clickDownload(videoHref);
+      downloadSubtitlesNatively(subtitles, filename);
+      onProgress?.(1, "Download started. Chrome saves it to your Downloads folder.");
+      void showNotification(
+        "Download started",
+        `Saving ${filename}.mp4 and subtitles in Chrome Downloads.`,
+        `maxstream-${filename}`,
+      );
+      return Promise.resolve("started");
+    }
   }
+
+  // Subtitle files can still go to the browser download list right away.
+  downloadSubtitlesNatively(subtitles, filename);
+  const tag = `maxstream-${filename}`;
+  void showNotification("Download started", `Downloading ${filename}.`, tag);
+  onProgress?.(0, "Starting download…");
+
+  const job = hls
+    ? downloadHls(url, filename, onProgress, signal)
+    : downloadDirectInPage(url, filename, onProgress, signal);
+  return job.then(
+    () => {
+      void showNotification(
+        "Download complete",
+        `${filename} is saved in your Downloads folder.`,
+        tag,
+      );
+      return "saved" as DownloadOutcome;
+    },
+    (error: Error) => {
+      void showNotification(
+        "Download failed",
+        error?.message || `Could not download ${filename}.`,
+        tag,
+      );
+      throw error;
+    },
+  );
 }

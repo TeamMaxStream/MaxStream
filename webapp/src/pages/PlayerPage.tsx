@@ -27,7 +27,7 @@ import {
   subtitleSizePercent,
   type SubtitleSize,
 } from "../lib/settings";
-import { downloadStream, sanitizeFilename } from "../lib/download";
+import { sanitizeFilename, startDownload } from "../lib/download";
 import {
   ArrowLeftIcon,
   CloseIcon,
@@ -1116,10 +1116,11 @@ export default function PlayerPage() {
     setDownloadProgress(0);
     setDownloadNote("Starting download…");
     try {
-      await downloadStream({
+      const outcome = await startDownload({
         url: source,
         isHls,
         filename: sanitizeFilename(name),
+        subtitles: stream.subtitles,
         signal: controller.signal,
         onProgress: (progress, detail) => {
           setDownloadProgress(progress);
@@ -1129,7 +1130,11 @@ export default function PlayerPage() {
         },
       });
       setDownloadProgress(null);
-      setDownloadNote("Download saved to your device Downloads folder.");
+      setDownloadNote(
+        outcome === "started"
+          ? "Download started. Chrome saves the video and subtitles to your Downloads folder."
+          : "Download saved to your device Downloads folder.",
+      );
     } catch (error) {
       setDownloadProgress(null);
       const err = error as Error;
@@ -1633,7 +1638,8 @@ export default function PlayerPage() {
                       <p className="source-note">{downloadNote}</p>
                     )}
                     <p className="source-note">
-                      Download saves the video to your device Downloads folder.
+                      Download saves the video and subtitles to your device
+                      Downloads folder.
                     </p>
                     <p className="source-note">
                       Keys: Space play, ←/→ skip 10s, ↑/↓ volume, F fullscreen, M

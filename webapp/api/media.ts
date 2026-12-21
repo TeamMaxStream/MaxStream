@@ -1,6 +1,8 @@
 export const config = { runtime: "edge" };
 
 const ALLOWED_HOST_SUFFIX = "hakunaymatata.com";
+// NetMirror caption relay hosts (subtitles).
+const ALLOWED_HOSTS = new Set(["net79.cc", "net78.cc", "netmirror.movie"]);
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -42,7 +44,8 @@ export default async function handler(request: Request): Promise<Response> {
   if (
     target.protocol !== "https:" ||
     (hostname !== ALLOWED_HOST_SUFFIX &&
-      !hostname.endsWith(`.${ALLOWED_HOST_SUFFIX}`))
+      !hostname.endsWith(`.${ALLOWED_HOST_SUFFIX}`) &&
+      !ALLOWED_HOSTS.has(hostname))
   ) {
     return jsonError(403, "Host not allowed");
   }
@@ -87,6 +90,18 @@ export default async function handler(request: Request): Promise<Response> {
   ]) {
     const value = upstream.headers.get(name);
     if (value) out.set(name, value);
+  }
+  const downloadName = (searchParams.get("name") || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  if (downloadName) {
+    const ascii = downloadName.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
+    out.set(
+      "Content-Disposition",
+      `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
+    );
   }
   out.set("Cache-Control", "private, max-age=300");
 

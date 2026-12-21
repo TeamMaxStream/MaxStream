@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import type { Episode, MediaType, TitleDetails } from "../types";
+import type { Episode, MediaType, StreamResult, TitleDetails } from "../types";
 import {
   backdropUrl,
   isTmdbConfigured,
@@ -20,16 +20,28 @@ import {
 } from "../lib/storage";
 import { watchPath } from "../lib/navigation";
 import { MAXSTREAM_API_SERVER, extractStream } from "../lib/worker";
-import { downloadStream, sanitizeFilename } from "../lib/download";
+import { sanitizeFilename, startDownload } from "../lib/download";
 import MediaRow from "../components/MediaRow";
 import TrailerModal from "../components/TrailerModal";
 import {
   ArrowLeftIcon,
   CheckIcon,
+  CloseIcon,
   DownloadIcon,
   PlayIcon,
   PlusIcon,
 } from "../components/AppIcon";
+
+interface DownloadPick {
+  /** Name shown in the download dialog. */
+  label: string;
+  /** File name without extension. */
+  baseName: string;
+  /** Title sent to the stream API. */
+  title: string;
+  season: number;
+  episode: number;
+}
 
 export default function DetailsPage() {
   const params = useParams();
@@ -46,8 +58,12 @@ export default function DetailsPage() {
   const [selectedSeason, setSelectedSeason] = useState(1);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [downloadNote, setDownloadNote] = useState("");
+  const [downloadPick, setDownloadPick] = useState<DownloadPick | null>(null);
+  const [downloadResult, setDownloadResult] = useState<StreamResult | null>(null);
+  const [downloadQuality, setDownloadQuality] = useState(0);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const [, setProgressTick] = useState(0);
 
@@ -174,6 +190,29 @@ export default function DetailsPage() {
       : savedSeries
         ? `Resume S${savedSeries.season} E${savedSeries.episode}`
         : `Play S${selectedSeason} E1`;
+  const heroSeason = savedSeries ? savedSeries.season : selectedSeason;
+  const heroEpisode = savedSeries ? savedSeries.episode : 1;
+  const movieBaseName = `${details.title}${year ? ` (${year})` : ""}`;
+  const episodeBaseName = (seasonNumber: number, episodeNumber: number, name?: string) =>
+    `${details.title} S${String(seasonNumber).padStart(2, "0")}E${String(
+      episodeNumber,
+    ).padStart(2, "0")}${name ? ` - ${name}` : ""}`;
+  const heroDownloadPick: DownloadPick =
+    mediaType === "movie"
+      ? {
+          label: details.title,
+          baseName: movieBaseName,
+          title: details.title,
+          season: 1,
+          episode: 1,
+        }
+      : {
+          label: episodeBaseName(heroSeason, heroEpisode),
+          baseName: episodeBaseName(heroSeason, heroEpisode),
+          title: details.title,
+          season: heroSeason,
+          episode: heroEpisode,
+        };
 
   const handleWatchlist = () => {
     const next = toggleWatchlist({
@@ -188,32 +227,80 @@ export default function DetailsPage() {
     setInWatchlist(next);
   };
 
-  const handleDownload = async () => {
-    if (!details || mediaType !== "movie" || downloadProgress !== null) return;
+  const closeDownload = () => {
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+    setDownloadPick(null);
+    setDownloadResult(null);
+    setDownloadBusy(false);
+    setDownloadProgress(null);
+  };
+
+  const openDownload = async (pick: DownloadPick) => {
+    if (downloadBusy || downloadProgress !== null) return;
+    downloadAbortRef.current?.abort();
     const controller = new AbortController();
     downloadAbortRef.current = controller;
-    setDownloadProgress(0);
+    setDownloadPick(pick);
+    setDownloadResult(null);
+    setDownloadQuality(0);
+    setDownloadBusy(true);
+    setDownloadProgress(null);
     setDownloadNote("Finding a stream…");
     try {
       const result = await extractStream({
         tmdbId,
         mediaType,
-        season: 1,
-        episode: 1,
+        season: pick.season,
+        episode: pick.episode,
         server: MAXSTREAM_API_SERVER,
-        title: details.title,
+        title: pick.title,
         signal: controller.signal,
       });
-      const source = result.url;
-      if (!source) throw new Error("No downloadable stream was found.");
-      const isHls =
-        result.type === "hls" || source.toLowerCase().includes(".m3u8");
-      await downloadStream({
+      if (!result.url && (!result.qualities || result.qualities.length === 0)) {
+        throw new Error("No downloadable stream was found.");
+      }
+      setDownloadResult(result);
+      setDownloadNote("");
+    } catch (error) {
+      setDownloadPick(null);
+      const err = error as Error;
+      setDownloadNote(
+        err?.name === "AbortError"
+          ? "Download cancelled."
+          : err?.message || "Download failed.",
+      );
+    } finally {
+      setDownloadBusy(false);
+    }
+  };
+
+  const confirmDownload = async () => {
+    if (!downloadPick || !downloadResult || downloadBusy) return;
+    const quality = downloadResult.qualities?.[downloadQuality];
+    const source = quality?.url || downloadResult.url;
+    if (!source) {
+      setDownloadNote("No stream to download.");
+      return;
+    }
+    const qualityLabel =
+      quality?.label && quality.label.toLowerCase() !== "auto"
+        ? ` ${quality.label}`
+        : "";
+    const filename = sanitizeFilename(`${downloadPick.baseName}${qualityLabel}`);
+    const isHls =
+      downloadResult.type === "hls" || source.toLowerCase().includes(".m3u8");
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    setDownloadBusy(true);
+    setDownloadProgress(0);
+    setDownloadNote("Starting download…");
+    try {
+      const outcome = await startDownload({
         url: source,
         isHls,
-        filename: sanitizeFilename(
-          `${details.title}${year ? ` (${year})` : ""}`,
-        ),
+        filename,
+        subtitles: downloadResult.subtitles,
         signal: controller.signal,
         onProgress: (progress, detail) => {
           setDownloadProgress(progress);
@@ -223,9 +310,17 @@ export default function DetailsPage() {
         },
       });
       setDownloadProgress(null);
-      setDownloadNote("Download saved to your device Downloads folder.");
+      setDownloadBusy(false);
+      setDownloadPick(null);
+      setDownloadResult(null);
+      setDownloadNote(
+        outcome === "started"
+          ? "Download started. Chrome saves the video and subtitles to your Downloads folder."
+          : "Download saved to your device Downloads folder.",
+      );
     } catch (error) {
       setDownloadProgress(null);
+      setDownloadBusy(false);
       const err = error as Error;
       setDownloadNote(
         err?.name === "AbortError"
@@ -329,19 +424,17 @@ export default function DetailsPage() {
                 {inWatchlist ? <CheckIcon width={18} height={18} /> : <PlusIcon width={18} height={18} />}
                 {inWatchlist ? "In watchlist" : "Add to watchlist"}
               </button>
-              {mediaType === "movie" && (
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => void handleDownload()}
-                  disabled={downloadProgress !== null}
-                >
-                  <DownloadIcon width={18} height={18} />
-                  {downloadProgress !== null
-                    ? `Downloading ${Math.round(downloadProgress * 100)}%`
-                    : "Download"}
-                </button>
-              )}
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => void openDownload(heroDownloadPick)}
+                disabled={downloadBusy || downloadProgress !== null}
+              >
+                <DownloadIcon width={18} height={18} />
+                {downloadProgress !== null
+                  ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                  : "Download"}
+              </button>
             </div>
             {downloadNote && <p className="source-note">{downloadNote}</p>}
           </div>
@@ -422,13 +515,40 @@ export default function DetailsPage() {
                           </span>
                         </div>
                         {ep.overview && <p>{ep.overview}</p>}
-                        <Link
-                          className="text-link"
-                          to={watchPath("tv", tmdbId, selectedSeason, ep.episode_number)}
-                          state={{ fromDetails: true }}
-                        >
-                          {activeProgress ? "Resume episode" : "Play episode"}
-                        </Link>
+                        <div className="episode-actions">
+                          <Link
+                            className="text-link"
+                            to={watchPath("tv", tmdbId, selectedSeason, ep.episode_number)}
+                            state={{ fromDetails: true }}
+                          >
+                            {activeProgress ? "Resume episode" : "Play episode"}
+                          </Link>
+                          <button
+                            type="button"
+                            className="text-link episode-download"
+                            onClick={() =>
+                              void openDownload({
+                                label: episodeBaseName(
+                                  selectedSeason,
+                                  ep.episode_number,
+                                  ep.name,
+                                ),
+                                baseName: episodeBaseName(
+                                  selectedSeason,
+                                  ep.episode_number,
+                                  ep.name,
+                                ),
+                                title: details.title,
+                                season: selectedSeason,
+                                episode: ep.episode_number,
+                              })
+                            }
+                            disabled={downloadBusy || downloadProgress !== null}
+                          >
+                            <DownloadIcon width={14} height={14} />
+                            Download
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -479,6 +599,106 @@ export default function DetailsPage() {
           title={details.title}
           onClose={() => setTrailerOpen(false)}
         />
+      )}
+
+      {downloadPick && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (downloadProgress === null) closeDownload();
+          }}
+        >
+          <div
+            className="download-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Download ${downloadPick.label}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="download-sheet-head">
+              <h3>Download</h3>
+              {downloadProgress === null && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={closeDownload}
+                  aria-label="Close download dialog"
+                >
+                  <CloseIcon width={18} height={18} />
+                </button>
+              )}
+            </div>
+            <p className="download-sheet-title">{downloadPick.label}</p>
+            {!downloadResult ? (
+              <p className="source-note">
+                {downloadNote || "Finding a stream…"}
+              </p>
+            ) : (
+              <>
+                {downloadResult.qualities &&
+                  downloadResult.qualities.length > 0 && (
+                    <div className="download-quality-list">
+                      {downloadResult.qualities.map((quality, index) => (
+                        <button
+                          key={`${quality.label}-${index}`}
+                          type="button"
+                          className={
+                            index === downloadQuality
+                              ? "button secondary small active"
+                              : "button secondary small"
+                          }
+                          onClick={() => setDownloadQuality(index)}
+                          disabled={downloadProgress !== null}
+                        >
+                          {quality.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                <p className="source-note">
+                  The video is saved with its subtitles to your device
+                  Downloads folder.
+                </p>
+                {downloadProgress !== null && (
+                  <div
+                    className="player-download-bar"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(downloadProgress * 100)}
+                  >
+                    <span
+                      style={{
+                        width: `${Math.round(downloadProgress * 100)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+                {downloadNote && <p className="source-note">{downloadNote}</p>}
+                <div className="download-sheet-actions">
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={() => void confirmDownload()}
+                    disabled={downloadBusy}
+                  >
+                    <DownloadIcon width={16} height={16} />
+                    {downloadProgress !== null
+                      ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                      : "Download"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={closeDownload}
+                  >
+                    {downloadProgress !== null ? "Cancel" : "Close"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
