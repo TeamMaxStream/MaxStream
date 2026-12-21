@@ -15,9 +15,11 @@ import {
   serverLabel,
 } from "../lib/worker";
 import {
+  getPlaybackPrefs,
   getProgress,
   progressKey,
   removeProgress,
+  savePlaybackPrefs,
   saveProgress,
 } from "../lib/storage";
 import { detailsPath, watchPath } from "../lib/navigation";
@@ -197,6 +199,7 @@ export default function PlayerPage() {
   const season = mediaType === "tv" ? Math.max(1, Number(searchParams.get("season") || 1) || 1) : 0;
   const episode = mediaType === "tv" ? Math.max(1, Number(searchParams.get("episode") || 1) || 1) : 0;
   const currentKey = progressKey(tmdbId, mediaType, season, episode);
+  const playbackPrefsKey = currentKey;
   const backLink = detailsPath(mediaType, tmdbId);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -226,7 +229,9 @@ export default function PlayerPage() {
   const [qualityIndex, setQualityIndex] = useState(0);
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
   const [selectedSubtitle, setSelectedSubtitle] = useState(-1);
-  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackRate, setPlaybackRate] = useState(
+    () => getPlaybackPrefs(progressKey(tmdbId, mediaType, season, episode))?.playbackRate ?? 1,
+  );
   const [subtitleSize, setSubtitleSize] = useState<SubtitleSize>(
     () => getSettings().subtitleSize,
   );
@@ -468,7 +473,10 @@ export default function PlayerPage() {
           if (attemptRef.current !== token) return;
           setActiveServer(id);
           setServerStatus((previous) => ({ ...previous, [id]: "ok" }));
-          setQualityIndex(pickQualityIndex(result, getSettings().preferredQuality));
+          const preferredQuality =
+            getPlaybackPrefs(playbackPrefsKey)?.quality ||
+            getSettings().preferredQuality;
+          setQualityIndex(pickQualityIndex(result, preferredQuality));
           setStream(result);
           setLoading(false);
           setStatusMessage("");
@@ -744,7 +752,12 @@ export default function PlayerPage() {
       }
       if (!cancelled) {
         setSubtitleTracks(tracks);
-        const preferred = getSettings().subtitleLanguage.trim().toLowerCase();
+        const preferred = (
+          getPlaybackPrefs(playbackPrefsKey)?.subtitleLanguage ||
+          getSettings().subtitleLanguage
+        )
+          .trim()
+          .toLowerCase();
         if (preferred) {
           const match = tracks.findIndex(
             (track) =>
@@ -759,7 +772,7 @@ export default function PlayerPage() {
       cancelled = true;
       blobUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [stream]);
+  }, [stream, playbackPrefsKey]);
 
   // Keep the chosen subtitle track active even after PiP, fullscreen or
   // stream events, because browsers can reset text track modes.
@@ -818,6 +831,21 @@ export default function PlayerPage() {
     }
     style.textContent = `video::cue { font-size: ${subtitleSizePercent(subtitleSize)}%; background: rgba(0, 0, 0, 0.65); }`;
   }, [subtitleSize]);
+
+  // Apply per-title volume, mute, and speed when a stream loads.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !stream) return;
+    const prefs = getPlaybackPrefs(playbackPrefsKey);
+    if (prefs?.volume !== undefined) video.volume = prefs.volume;
+    if (prefs?.muted !== undefined) {
+      video.muted = prefs.muted;
+      setMuted(prefs.muted);
+    }
+    const rate = prefs?.playbackRate ?? playbackRate;
+    video.playbackRate = rate;
+    setPlaybackRate(rate);
+  }, [stream, playbackPrefsKey]);
 
   // Keep the chosen speed when the stream or quality changes.
   useEffect(() => {
@@ -1068,13 +1096,18 @@ export default function PlayerPage() {
     }
     setQualityIndex(index);
     const label = stream?.qualities?.[index]?.label;
-    if (label) saveSettings({ preferredQuality: label });
+    if (label) {
+      saveSettings({ preferredQuality: label });
+      savePlaybackPrefs(playbackPrefsKey, { quality: label });
+    }
   };
 
   const changeSubtitle = (index: number) => {
     setSelectedSubtitle(index);
     const track = index >= 0 ? subtitleTracks[index] : undefined;
-    saveSettings({ subtitleLanguage: track ? track.language || track.label : "" });
+    const language = track ? track.language || track.label : "";
+    saveSettings({ subtitleLanguage: language });
+    savePlaybackPrefs(playbackPrefsKey, { subtitleLanguage: language });
   };
 
   // Stop an active download and clear its status when the stream changes or
@@ -1286,7 +1319,13 @@ export default function PlayerPage() {
           }}
           onVolumeChange={() => {
             const video = videoRef.current;
-            if (video) setMuted(video.muted || video.volume === 0);
+            if (video) {
+              setMuted(video.muted || video.volume === 0);
+              savePlaybackPrefs(playbackPrefsKey, {
+                volume: video.volume,
+                muted: video.muted,
+              });
+            }
           }}
           onEnded={handleEnded}
         >
@@ -1577,9 +1616,11 @@ export default function PlayerPage() {
                         value: String(rate),
                         label: rate === 1 ? "Normal" : `${rate}x`,
                       }))}
-                      onChange={(value) =>
-                        setPlaybackRate(Number(value))
-                      }
+                      onChange={(value) => {
+                        const rate = Number(value);
+                        setPlaybackRate(rate);
+                        savePlaybackPrefs(playbackPrefsKey, { playbackRate: rate });
+                      }}
                     />
                     <div className="player-extras">
                       <button

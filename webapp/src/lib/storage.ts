@@ -200,6 +200,50 @@ export function getContinueWatching(): WatchProgress[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export interface PlaybackPrefs {
+  volume?: number;
+  muted?: boolean;
+  playbackRate?: number;
+  quality?: string;
+  subtitleLanguage?: string;
+}
+
+const PLAYBACK_PREFS_KEY = "maxstream_playback_prefs_v1";
+
+function readPlaybackPrefs(): Record<string, PlaybackPrefs> {
+  try {
+    const raw = localStorage.getItem(PLAYBACK_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, PlaybackPrefs>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePlaybackPrefs(value: Record<string, PlaybackPrefs>): void {
+  try {
+    localStorage.setItem(PLAYBACK_PREFS_KEY, JSON.stringify(value));
+  } catch {
+    // Storage may be blocked; prefs still apply for this session.
+  }
+}
+
+export function getPlaybackPrefs(key: string): PlaybackPrefs | undefined {
+  const prefs = readPlaybackPrefs();
+  const entry = prefs[key];
+  return entry && typeof entry === "object" ? entry : undefined;
+}
+
+export function savePlaybackPrefs(key: string, patch: Partial<PlaybackPrefs>): void {
+  const prefs = readPlaybackPrefs();
+  prefs[key] = { ...(prefs[key] || {}), ...patch };
+  writePlaybackPrefs(prefs);
+  window.dispatchEvent(new Event("maxstream-storage"));
+}
+
 export function progressPercent(progress: WatchProgress): number {
   if (!progress.duration || progress.duration <= 0) return 0;
   return Math.min(100, Math.max(0, (progress.position / progress.duration) * 100));

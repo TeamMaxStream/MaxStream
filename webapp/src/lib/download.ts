@@ -36,6 +36,9 @@ export interface DownloadTask {
 }
 
 const STORAGE_KEY = "maxstream.downloads";
+
+const activeDownloadControllers = new Map<string, AbortController>();
+const downloadRetryCallbacks = new Map<string, () => Promise<unknown>>();
 let downloadTasks: DownloadTask[] = [];
 const downloadListeners = new Set<() => void>();
 
@@ -87,6 +90,59 @@ export function clearFinishedDownloads() {
       task.status === "started",
   );
   notifyDownloadTasks();
+}
+
+/** Cancel a download that is still running in this page. */
+export function cancelDownloadTask(id: string): boolean {
+  const controller = activeDownloadControllers.get(id);
+  if (controller) {
+    controller.abort();
+    activeDownloadControllers.delete(id);
+  }
+  const task = downloadTasks.find((item) => item.id === id);
+  if (!task) return false;
+  if (
+    task.status === "downloading" ||
+    task.status === "queued" ||
+    task.status === "started"
+  ) {
+    updateDownloadTask(id, {
+      status: "cancelled",
+      detail: "Cancelled",
+    });
+    return true;
+  }
+  return false;
+}
+
+/** Retry a failed, cancelled, or interrupted download. */
+export async function retryDownloadTask(id: string): Promise<boolean> {
+  const retry = downloadRetryCallbacks.get(id);
+  if (!retry) return false;
+  updateDownloadTask(id, {
+    status: "queued",
+    progress: 0,
+    error: undefined,
+    detail: "Retrying…",
+  });
+  try {
+    await retry();
+    return true;
+  } catch (error) {
+    updateDownloadTask(id, {
+      status: "failed",
+      error: (error as Error)?.message || "Download failed.",
+    });
+    return false;
+  }
+}
+
+export function canCancelDownloadTask(id: string): boolean {
+  return activeDownloadControllers.has(id);
+}
+
+export function canRetryDownloadTask(id: string): boolean {
+  return downloadRetryCallbacks.has(id);
 }
 
 function createDownloadTask(filename: string, kind: DownloadTask["kind"]): string {
@@ -282,6 +338,15 @@ async function downloadSubtitlesNatively(
     if (!href) continue;
     const taskId = createDownloadTask(name, "subtitle");
     updateDownloadTask(taskId, { status: "downloading", progress: 0 });
+    downloadRetryCallbacks.set(taskId, () => {
+      clickDownload(href);
+      updateDownloadTask(taskId, {
+        status: "started",
+        progress: 1,
+        detail: "Sent to browser Downloads",
+      });
+      return Promise.resolve();
+    });
     clickDownload(href);
     updateDownloadTask(taskId, {
       status: "started",
@@ -527,11 +592,21 @@ async function downloadDirectInPage(
   filename: string,
   onProgress: DownloadOptions["onProgress"],
   signal?: AbortSignal,
-) {
+): Promise<string> {
   const taskId = createDownloadTask(`${filename}.mp4`, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0 });
+  downloadRetryCallbacks.set(taskId, () =>
+    startDownload({ url, filename, isHls: false, onProgress }),
+  );
+  const controller = new AbortController();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+  activeDownloadControllers.set(taskId, controller);
+  const downloadSignal = controller.signal;
   try {
-    const response = await fetch(url, { signal });
+    const response = await fetch(url, { signal: downloadSignal });
     if (!response.ok) {
       throw new Error(`Download failed with HTTP ${response.status}`);
     }
@@ -588,6 +663,7 @@ async function downloadDirectInPage(
       progress: 1,
       detail: "Saved",
     });
+    downloadRetryCallbacks.delete(taskId);
   } catch (error) {
     const err = error as Error;
     updateDownloadTask(taskId, {
@@ -595,7 +671,10 @@ async function downloadDirectInPage(
       error: err?.message,
     });
     throw error;
+  } finally {
+    activeDownloadControllers.delete(taskId);
   }
+  return taskId;
 }
 
 async function downloadHls(
@@ -603,13 +682,23 @@ async function downloadHls(
   filename: string,
   onProgress: DownloadOptions["onProgress"],
   signal?: AbortSignal,
-) {
+): Promise<string> {
   const taskId = createDownloadTask(filename, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0, detail: "Reading playlist…" });
+  downloadRetryCallbacks.set(taskId, () =>
+    startDownload({ url, filename, isHls: true, onProgress }),
+  );
+  const controller = new AbortController();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+  activeDownloadControllers.set(taskId, controller);
+  const downloadSignal = controller.signal;
   try {
     onProgress?.(0, "Reading playlist…");
   let playlistUrl = url;
-  let playlist = await fetchText(playlistUrl, signal);
+  let playlist = await fetchText(playlistUrl, downloadSignal);
 
   // Master playlist: pick the highest variant and load its media playlist.
   let depth = 0;
@@ -623,7 +712,7 @@ async function downloadHls(
       return candidate.bandwidth > current.bandwidth ? candidate : current;
     });
     playlistUrl = best.url;
-    playlist = await fetchText(playlistUrl, signal);
+    playlist = await fetchText(playlistUrl, downloadSignal);
     depth += 1;
   }
 
@@ -639,19 +728,19 @@ async function downloadHls(
   onProgress?.(0.01, `Downloading 0 of ${total} parts…`);
 
   if (media.mapUrl) {
-    parts.push(await fetchBytes(media.mapUrl, signal));
+    parts.push(await fetchBytes(media.mapUrl, downloadSignal));
   }
 
   for (let index = 0; index < media.segments.length; index += 1) {
-    if (signal?.aborted) {
+    if (downloadSignal.aborted) {
       throw new DOMException("Download cancelled.", "AbortError");
     }
     const segment = media.segments[index];
-    let data = await fetchBytes(segment.url, signal);
+    let data = await fetchBytes(segment.url, downloadSignal);
     if (segment.key) {
       let keyBytes = keyCache.get(segment.key.uri);
       if (!keyBytes) {
-        keyBytes = await fetchKey(segment.key.uri, signal);
+        keyBytes = await fetchKey(segment.key.uri, downloadSignal);
         keyCache.set(segment.key.uri, keyBytes);
       }
       const iv = segment.key.iv || sequenceIv(segment.sequence);
@@ -683,6 +772,7 @@ async function downloadHls(
     progress: 1,
     detail: "Saved",
   });
+  downloadRetryCallbacks.delete(taskId);
   onProgress?.(1, "Saved to device Downloads.");
   } catch (error) {
     const err = error as Error;
@@ -691,7 +781,10 @@ async function downloadHls(
       error: err?.message,
     });
     throw error;
+  } finally {
+    activeDownloadControllers.delete(taskId);
   }
+  return taskId;
 }
 
 /**
@@ -723,6 +816,9 @@ export function startDownload({
         progress: 1,
         detail: "Sent to browser Downloads",
       });
+      downloadRetryCallbacks.set(startedTaskId, () =>
+        startDownload({ url, filename, isHls: false, subtitles }),
+      );
       void downloadSubtitlesNatively(subtitles, filename);
       onProgress?.(1, "Download started. Chrome saves it to your Downloads folder.");
       void showNotification(

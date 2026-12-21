@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import {
+  canCancelDownloadTask,
+  canRetryDownloadTask,
+  cancelDownloadTask,
   clearFinishedDownloads,
   getDownloadTasks,
+  retryDownloadTask,
   subscribeDownloadTasks,
   type DownloadTask,
 } from "../lib/download";
@@ -83,6 +87,37 @@ export default function DownloadsPage() {
                         <span style={{ width: `${Math.round(task.progress * 100)}%` }} />
                       </div>
                     )}
+                    <div className="row-actions" style={{ marginTop: 8 }}>
+                      {(task.status === "downloading" ||
+                        task.status === "queued" ||
+                        task.status === "started") && (
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            onClick={() => {
+                              cancelDownloadTask(task.id);
+                              setTasks(getDownloadTasks());
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      {(task.status === "failed" ||
+                        task.status === "cancelled" ||
+                        task.status === "interrupted") &&
+                        canRetryDownloadTask(task.id) && (
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            onClick={async () => {
+                              await retryDownloadTask(task.id);
+                              setTasks(getDownloadTasks());
+                            }}
+                          >
+                            Retry
+                          </button>
+                        )}
+                    </div>
                   </div>
                 </div>
               ))}
