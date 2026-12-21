@@ -5,6 +5,7 @@ import { useSyncState } from "../lib/useSyncState";
 import {
   AccountIcon,
   DownloadIcon,
+  GenreIcon,
   HomeIcon,
   LibraryIcon,
   SearchIcon,
@@ -18,6 +19,7 @@ const NAV_ITEMS = [
   { to: "/", label: "Home", icon: HomeIcon, end: true },
   { to: "/search", label: "Search", icon: SearchIcon },
   { to: "/series", label: "Series", icon: TvIcon },
+  { to: "/genres", label: "Genres", icon: GenreIcon },
   { to: "/library", label: "Library", icon: LibraryIcon },
   { to: "/downloads", label: "Downloads", icon: DownloadIcon },
 ];

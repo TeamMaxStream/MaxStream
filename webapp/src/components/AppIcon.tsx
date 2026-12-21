@@ -45,6 +45,15 @@ export const LibraryIcon = (props: IconProps) => (
   </svg>
 );
 
+export const GenreIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <rect x="3" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="3" width="7" height="7" rx="1" />
+    <rect x="3" y="14" width="7" height="7" rx="1" />
+    <rect x="14" y="14" width="7" height="7" rx="1" />
+  </svg>
+);
+
 export const PlayIcon = (props: IconProps) => (
   <svg {...base({ fill: "currentColor", stroke: "none", ...props })}>
     <path d="M6 4.5v15l13-7.5-13-7.5Z" />

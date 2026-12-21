@@ -9,6 +9,7 @@ const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const DetailsPage = lazy(() => import("./pages/DetailsPage"));
 const PlayerPage = lazy(() => import("./pages/PlayerPage"));
 const ListPage = lazy(() => import("./pages/ListPage"));
+const GenrePage = lazy(() => import("./pages/GenrePage"));
 const ProviderPage = lazy(() => import("./pages/ProviderPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const HistoryPage = lazy(() => import("./pages/HistoryPage"));
@@ -66,6 +67,14 @@ export default function App() {
             element={
               <Suspense fallback={<PageFallback />}>
                 <ListPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="genres"
+            element={
+              <Suspense fallback={<PageFallback />}>
+                <GenrePage />
               </Suspense>
             }
           />
