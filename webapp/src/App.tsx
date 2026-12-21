@@ -12,6 +12,7 @@ const ListPage = lazy(() => import("./pages/ListPage"));
 const ProviderPage = lazy(() => import("./pages/ProviderPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const HistoryPage = lazy(() => import("./pages/HistoryPage"));
+const DownloadsPage = lazy(() => import("./pages/DownloadsPage"));
 const StatusPage = lazy(() => import("./pages/StatusPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 
@@ -105,6 +106,14 @@ export default function App() {
             element={
               <Suspense fallback={<PageFallback />}>
                 <HistoryPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="downloads"
+            element={
+              <Suspense fallback={<PageFallback />}>
+                <DownloadsPage />
               </Suspense>
             }
           />

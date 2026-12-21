@@ -23,6 +23,94 @@ const ALLOWED_HOSTS = new Set([
 ]);
 const NOTIFY_ICON = "/app-icon.png";
 
+export interface DownloadTask {
+  id: string;
+  filename: string;
+  kind: "video" | "subtitle";
+  status: "queued" | "downloading" | "completed" | "failed" | "started" | "cancelled" | "interrupted";
+  progress: number;
+  detail?: string;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const STORAGE_KEY = "maxstream.downloads";
+let downloadTasks: DownloadTask[] = [];
+const downloadListeners = new Set<() => void>();
+
+function loadDownloadTasks() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => item && typeof item.id === "string");
+  } catch {
+    return [];
+  }
+}
+
+downloadTasks = loadDownloadTasks().map((task) =>
+  task.status === "downloading" || task.status === "queued"
+    ? { ...task, status: "interrupted" as any, detail: "Interrupted" }
+    : task,
+);
+
+function persistDownloadTasks() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(downloadTasks.slice(-100)));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function notifyDownloadTasks() {
+  persistDownloadTasks();
+  downloadListeners.forEach((listener) => listener());
+}
+
+export function getDownloadTasks(): DownloadTask[] {
+  return [...downloadTasks];
+}
+
+export function subscribeDownloadTasks(listener: () => void): () => void {
+  downloadListeners.add(listener);
+  return () => downloadListeners.delete(listener);
+}
+
+export function clearFinishedDownloads() {
+  downloadTasks = downloadTasks.filter(
+    (task) =>
+      task.status === "downloading" ||
+      task.status === "queued" ||
+      task.status === "started",
+  );
+  notifyDownloadTasks();
+}
+
+function createDownloadTask(filename: string, kind: DownloadTask["kind"]): string {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  downloadTasks.push({
+    id,
+    filename,
+    kind,
+    status: "queued",
+    progress: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+  notifyDownloadTasks();
+  return id;
+}
+
+function updateDownloadTask(id: string, patch: Partial<DownloadTask>) {
+  const task = downloadTasks.find((item) => item.id === id);
+  if (!task) return;
+  Object.assign(task, patch, { updatedAt: Date.now() });
+  notifyDownloadTasks();
+}
+
 export type DownloadOutcome = "started" | "saved";
 
 let saveFolderHandle: any = null;
@@ -215,19 +303,54 @@ async function downloadSubtitlesNatively(
     used.add(name);
     const href = buildProxyDownloadUrl(track.url, name);
     if (!href) continue;
+    const taskId = createDownloadTask(name, "subtitle");
+    updateDownloadTask(taskId, { status: "downloading", progress: 0 });
     if (saveFolderHandle) {
       try {
         const response = await fetch(href);
-        if (response.ok) {
-          const blob = await response.blob();
-          await saveBlob(blob, name);
-          continue;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const total = Number(response.headers.get("Content-Length") || 0);
+        const reader = response.body?.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+        if (reader) {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            chunks.push(value);
+            received += value.byteLength;
+            const progress = total > 0 ? Math.min(0.99, received / total) : 0;
+            updateDownloadTask(taskId, {
+              status: "downloading",
+              progress,
+              detail: total > 0 ? `${Math.round(progress * 100)}%` : "Downloading…",
+            });
+          }
+        } else {
+          const buffer = new Uint8Array(await response.arrayBuffer());
+          chunks.push(buffer);
+          received = buffer.byteLength;
         }
-      } catch {
+        const blob = new Blob(chunks as unknown as BlobPart[]);
+        await saveBlob(blob, name);
+        updateDownloadTask(taskId, { status: "completed", progress: 1, detail: "Saved" });
+        continue;
+      } catch (error) {
+        const err = error as Error;
+        updateDownloadTask(taskId, {
+          status: err?.name === "AbortError" ? "cancelled" : "failed",
+          error: err?.message,
+        });
         // Fall back to clickDownload.
       }
     }
     clickDownload(href);
+    updateDownloadTask(taskId, {
+      status: "started",
+      progress: 1,
+      detail: "Sent to browser Downloads",
+    });
   }
 }
 
@@ -479,7 +602,10 @@ async function downloadDirectInPage(
   onProgress: DownloadOptions["onProgress"],
   signal?: AbortSignal,
 ) {
-  const response = await fetch(url, { signal });
+  const taskId = createDownloadTask(`${filename}.mp4`, "video");
+  updateDownloadTask(taskId, { status: "downloading", progress: 0 });
+  try {
+    const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(`Download failed with HTTP ${response.status}`);
   }
@@ -495,18 +621,28 @@ async function downloadDirectInPage(
       if (!value) continue;
       chunks.push(value);
       received += value.byteLength;
+      const progress = total > 0 ? Math.min(0.99, received / total) : 0;
       onProgress?.(
-        total > 0 ? Math.min(0.99, received / total) : 0,
+        progress,
         total > 0
           ? `Downloading… ${Math.round((received / total) * 100)}%`
           : "Downloading…",
       );
+      updateDownloadTask(taskId, {
+        status: "downloading",
+        progress,
+        detail:
+          total > 0
+            ? `Downloading… ${Math.round((received / total) * 100)}%`
+            : "Downloading…",
+      });
     }
   } else {
     const buffer = new Uint8Array(await response.arrayBuffer());
     chunks.push(buffer);
     received = buffer.byteLength;
     onProgress?.(0.99, "Saving…");
+    updateDownloadTask(taskId, { status: "downloading", progress: 0.99, detail: "Saving…" });
   }
 
   if (received === 0) {
@@ -521,6 +657,19 @@ async function downloadDirectInPage(
   const blob = new Blob(parts, { type: mime });
   await saveBlob(blob, `${filename}.mp4`);
   onProgress?.(1, "Saved to device Downloads.");
+  updateDownloadTask(taskId, {
+    status: "completed",
+    progress: 1,
+    detail: "Saved",
+  });
+  } catch (error) {
+    const err = error as Error;
+    updateDownloadTask(taskId, {
+      status: err?.name === "AbortError" ? "cancelled" : "failed",
+      error: err?.message,
+    });
+    throw error;
+  }
 }
 
 async function downloadHls(
@@ -529,7 +678,10 @@ async function downloadHls(
   onProgress: DownloadOptions["onProgress"],
   signal?: AbortSignal,
 ) {
-  onProgress?.(0, "Reading playlist…");
+  const taskId = createDownloadTask(filename, "video");
+  updateDownloadTask(taskId, { status: "downloading", progress: 0, detail: "Reading playlist…" });
+  try {
+    onProgress?.(0, "Reading playlist…");
   let playlistUrl = url;
   let playlist = await fetchText(playlistUrl, signal);
 
@@ -581,10 +733,16 @@ async function downloadHls(
     }
     parts.push(data);
     const progress = 0.01 + ((index + 1) / total) * 0.98;
+    const clamped = Math.min(0.99, progress);
     onProgress?.(
-      Math.min(0.99, progress),
+      clamped,
       `Downloading ${index + 1} of ${total} parts…`,
     );
+    updateDownloadTask(taskId, {
+      status: "downloading",
+      progress: clamped,
+      detail: `Downloading ${index + 1} of ${total} parts…`,
+    });
   }
 
   const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
@@ -593,7 +751,21 @@ async function downloadHls(
     type: media.isFmp4 ? "video/mp4" : "video/mp2t",
   });
   await saveBlob(blob, `${filename}.${extension}`);
+  updateDownloadTask(taskId, {
+    filename: `${filename}.${extension}`,
+    status: "completed",
+    progress: 1,
+    detail: "Saved",
+  });
   onProgress?.(1, "Saved to device Downloads.");
+  } catch (error) {
+    const err = error as Error;
+    updateDownloadTask(taskId, {
+      status: err?.name === "AbortError" ? "cancelled" : "failed",
+      error: err?.message,
+    });
+    throw error;
+  }
 }
 
 /**
@@ -638,6 +810,12 @@ export function startDownload({
       }
       // Keep these clicks synchronous inside the user click gesture.
       clickDownload(videoHref);
+      const startedTaskId = createDownloadTask(`${filename}.mp4`, "video");
+      updateDownloadTask(startedTaskId, {
+        status: "started",
+        progress: 1,
+        detail: "Sent to browser Downloads",
+      });
       void downloadSubtitlesNatively(subtitles, filename);
       onProgress?.(1, "Download started. Chrome saves it to your Downloads folder.");
       void showNotification(

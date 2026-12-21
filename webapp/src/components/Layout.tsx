@@ -19,6 +19,7 @@ const NAV_ITEMS = [
   { to: "/search", label: "Search", icon: SearchIcon },
   { to: "/series", label: "Series", icon: TvIcon },
   { to: "/library", label: "Library", icon: LibraryIcon },
+  { to: "/downloads", label: "Downloads", icon: DownloadIcon },
 ];
 
 export default function Layout() {
