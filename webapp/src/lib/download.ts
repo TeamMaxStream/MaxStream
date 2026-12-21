@@ -522,160 +522,6 @@ async function decryptAes128(
   return new Uint8Array(plain);
 }
 
-function remuxFaststart(input: Uint8Array): Uint8Array | null {
-  // Move the moov box before mdat so Windows players can seek without reading
-  // the whole file. Returns null when the file is not a simple (non-fragmented)
-  // MP4 or is already fast-start.
-  if (input.byteLength < 16) return null;
-  const boxes = parseTopBoxes(input);
-  const ftypIndex = boxes.findIndex((box) => box.type === "ftyp");
-  const moovIndex = boxes.findIndex((box) => box.type === "moov");
-  const mdatIndex = boxes.findIndex((box) => box.type === "mdat");
-  if (moovIndex < 0 || mdatIndex < 0) return null;
-  if (moovIndex < mdatIndex) return null; // already fast-start
-
-  const moovBox = boxes[moovIndex];
-  const delta = moovBox.size;
-  // Adjust stco/co64 offsets inside moov by +delta (mdat shifts right).
-  const moovCopy = new Uint8Array(input.subarray(moovBox.start, moovBox.start + moovBox.size));
-  adjustMp4Offsets(moovCopy, 0, moovCopy.byteLength, delta, moovBox.start);
-
-  const parts: Uint8Array[] = [];
-  if (ftypIndex >= 0) {
-    const ftyp = boxes[ftypIndex];
-    parts.push(input.subarray(ftyp.start, ftyp.start + ftyp.size));
-  }
-  parts.push(moovCopy);
-  for (let index = 0; index < boxes.length; index += 1) {
-    if (index === ftypIndex || index === moovIndex) continue;
-    const box = boxes[index];
-    parts.push(input.subarray(box.start, box.start + box.size));
-  }
-
-  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
-  const output = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    output.set(part, offset);
-    offset += part.byteLength;
-  }
-  return output;
-}
-
-interface Mp4Box {
-  type: string;
-  start: number;
-  size: number;
-  headerSize: number;
-}
-
-function parseTopBoxes(buf: Uint8Array): Mp4Box[] {
-  const boxes: Mp4Box[] = [];
-  let offset = 0;
-  const end = buf.byteLength;
-  while (offset + 8 <= end) {
-    const view = new DataView(buf.buffer, buf.byteOffset + offset);
-    let size = view.getUint32(0);
-    const type = String.fromCharCode(
-      buf[offset + 4],
-      buf[offset + 5],
-      buf[offset + 6],
-      buf[offset + 7],
-    );
-    let headerSize = 8;
-    if (size === 1) {
-      if (offset + 16 > end) break;
-      const hi = view.getUint32(8);
-      const lo = view.getUint32(12);
-      size = hi * 0x100000000 + lo;
-      headerSize = 16;
-    } else if (size === 0) {
-      size = end - offset;
-    }
-    if (size < headerSize || offset + size > end) break;
-    boxes.push({ type, start: offset, size, headerSize });
-    offset += size;
-  }
-  return boxes;
-}
-
-const MP4_CONTAINERS = new Set([
-  "moov",
-  "trak",
-  "mdia",
-  "minf",
-  "stbl",
-  "edts",
-  "mvex",
-  "moof",
-  "traf",
-]);
-
-function adjustMp4Offsets(
-  buf: Uint8Array,
-  regionStart: number,
-  regionEnd: number,
-  delta: number,
-  baseOffset: number,
-) {
-  let offset = regionStart;
-  while (offset + 8 <= regionEnd) {
-    const view = new DataView(buf.buffer, buf.byteOffset + offset);
-    let size = view.getUint32(0);
-    const type = String.fromCharCode(
-      buf[offset + 4],
-      buf[offset + 5],
-      buf[offset + 6],
-      buf[offset + 7],
-    );
-    let headerSize = 8;
-    if (size === 1) {
-      if (offset + 16 > regionEnd) break;
-      const hi = view.getUint32(8);
-      const lo = view.getUint32(12);
-      size = hi * 0x100000000 + lo;
-      headerSize = 16;
-    } else if (size === 0) {
-      size = regionEnd - offset;
-    }
-    if (size < headerSize || offset + size > regionEnd) break;
-    if (type === "stco" || type === "co64") {
-      const is64 = type === "co64";
-      const countOffset = offset + headerSize + 4;
-      if (countOffset + 4 <= regionEnd) {
-        const count = new DataView(buf.buffer, buf.byteOffset + countOffset).getUint32(0);
-        let entryOffset = countOffset + 4;
-        for (let i = 0; i < count; i += 1) {
-          if (is64) {
-            if (entryOffset + 8 > regionEnd) break;
-            const entryView = new DataView(
-              buf.buffer,
-              buf.byteOffset + entryOffset,
-            );
-            const hi = entryView.getUint32(0);
-            const lo = entryView.getUint32(4);
-            const value = hi * 0x100000000 + lo + delta;
-            entryView.setUint32(0, Math.floor(value / 0x100000000));
-            entryView.setUint32(4, value >>> 0);
-            entryOffset += 8;
-          } else {
-            if (entryOffset + 4 > regionEnd) break;
-            const entryView = new DataView(
-              buf.buffer,
-              buf.byteOffset + entryOffset,
-            );
-            entryView.setUint32(0, (entryView.getUint32(0) + delta) >>> 0);
-            entryOffset += 4;
-          }
-        }
-      }
-    } else if (MP4_CONTAINERS.has(type)) {
-      adjustMp4Offsets(buf, offset + headerSize, offset + size, delta, baseOffset);
-    }
-    offset += size;
-  }
-}
-
 async function downloadDirectInPage(
   url: string,
   filename: string,
@@ -685,9 +531,7 @@ async function downloadDirectInPage(
   const taskId = createDownloadTask(`${filename}.mp4`, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0 });
   try {
-    const proxyUrl = buildProxyDownloadUrl(url, `${filename}.mp4`);
-    const fetchUrl = proxyUrl || url;
-    const response = await fetch(fetchUrl, { signal });
+    const response = await fetch(url, { signal });
     if (!response.ok) {
       throw new Error(`Download failed with HTTP ${response.status}`);
     }
@@ -735,18 +579,8 @@ async function downloadDirectInPage(
     const mime = contentType.toLowerCase().startsWith("video/")
       ? contentType.split(";")[0]
       : "video/mp4";
-    const merged = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    let bytes: Uint8Array = merged;
-    if (mime === "video/mp4") {
-      const remuxed = remuxFaststart(merged);
-      if (remuxed) bytes = remuxed;
-    }
-    const blob = new Blob([bytes as unknown as BlobPart], { type: mime });
+    const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
+    const blob = new Blob(parts, { type: mime });
     await saveBlob(blob, `${filename}.mp4`);
     onProgress?.(1, "Saved to device Downloads.");
     updateDownloadTask(taskId, {
@@ -837,24 +671,12 @@ async function downloadHls(
     });
   }
 
+  const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
   const extension = media.isFmp4 ? "mp4" : "ts";
-  if (media.isFmp4) {
-    const totalBytes = parts.reduce((sum, part) => sum + part.byteLength, 0);
-    const merged = new Uint8Array(totalBytes);
-    let cursor = 0;
-    for (const part of parts) {
-      merged.set(part, cursor);
-      cursor += part.byteLength;
-    }
-    const remuxed = remuxFaststart(merged);
-    const bytes = remuxed || merged;
-    const blob = new Blob([bytes as unknown as BlobPart], { type: "video/mp4" });
-    await saveBlob(blob, `${filename}.${extension}`);
-  } else {
-    const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
-    const blob = new Blob(blobParts, { type: "video/mp2t" });
-    await saveBlob(blob, `${filename}.${extension}`);
-  }
+  const blob = new Blob(blobParts, {
+    type: media.isFmp4 ? "video/mp4" : "video/mp2t",
+  });
+  await saveBlob(blob, `${filename}.${extension}`);
   updateDownloadTask(taskId, {
     filename: `${filename}.${extension}`,
     status: "completed",
@@ -878,7 +700,7 @@ async function downloadHls(
  * "started" right away; HLS streams resolve as "saved" after the joined file
  * is handed to the browser.
  */
-export async function startDownload({
+export function startDownload({
   url,
   filename,
   isHls,
@@ -893,39 +715,22 @@ export async function startDownload({
   if (!hls) {
     const videoHref = buildProxyDownloadUrl(url, `${filename}.mp4`);
     if (videoHref) {
-      // Download in page so the MP4 can be remuxed to fast-start (moov before
-      // mdat) for reliable seeking in Windows players. Falls back to the
-      // browser download manager if the in-page fetch fails.
+      // Keep these clicks synchronous inside the user click gesture.
+      clickDownload(videoHref);
+      const startedTaskId = createDownloadTask(`${filename}.mp4`, "video");
+      updateDownloadTask(startedTaskId, {
+        status: "started",
+        progress: 1,
+        detail: "Sent to browser Downloads",
+      });
       void downloadSubtitlesNatively(subtitles, filename);
-      const tag = `maxstream-${filename}`;
+      onProgress?.(1, "Download started. Chrome saves it to your Downloads folder.");
       void showNotification(
         "Download started",
         `Saving ${filename}.mp4 and subtitles in Chrome Downloads.`,
-        tag,
+        `maxstream-${filename}`,
       );
-      onProgress?.(0, "Starting download…");
-      try {
-        await downloadDirectInPage(url, filename, onProgress, signal);
-        void showNotification(
-          "Download complete",
-          `${filename} is saved in your Downloads folder.`,
-          tag,
-        );
-        return "saved";
-      } catch (error) {
-        const err = error as Error;
-        if (err?.name === "AbortError") throw error;
-        // Fallback: hand off to the browser download manager.
-        clickDownload(videoHref);
-        const startedTaskId = createDownloadTask(`${filename}.mp4`, "video");
-        updateDownloadTask(startedTaskId, {
-          status: "started",
-          progress: 1,
-          detail: "Sent to browser Downloads",
-        });
-        onProgress?.(1, "Download started. Chrome saves it to your Downloads folder.");
-        return "started";
-      }
+      return Promise.resolve("started");
     }
   }
 

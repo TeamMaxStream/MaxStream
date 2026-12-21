@@ -13,7 +13,6 @@ import {
   SERVERS,
   extractStream,
   serverLabel,
-  pickH264QualityIndex,
 } from "../lib/worker";
 import {
   getProgress,
@@ -55,7 +54,7 @@ function pickQualityIndex(result: StreamResult, preferred: string): number {
     result.qualities && result.qualities.length > 0
       ? result.qualities
       : [{ label: "Auto", url: result.url }];
-  if (!preferred.trim()) return pickH264QualityIndex(result.qualities);
+  if (!preferred.trim()) return 0;
   const wanted = preferred.trim().toLowerCase();
   const height = wanted.replace(/p$/, "");
   const index = list.findIndex((quality) => {
