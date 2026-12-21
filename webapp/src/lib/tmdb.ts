@@ -139,7 +139,6 @@ export const tmdb = {
       page,
       sort_by: "first_air_date.asc",
       "first_air_date.gte": new Date().toISOString().slice(0, 10),
-      "vote_count.gte": 10,
     }),
 
   searchMulti: (query: string, page = 1) =>

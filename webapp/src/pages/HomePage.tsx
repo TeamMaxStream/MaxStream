@@ -63,22 +63,30 @@ export default function HomePage() {
         trendingMovies,
         popularMovies,
         topRatedMovies,
-        upcomingMovies,
+        upcomingMovies1,
+        upcomingMovies2,
         trendingSeries,
-        upcomingSeries,
+        upcomingSeries1,
+        upcomingSeries2,
       ] = await Promise.all([
         safe(() => tmdb.trendingMovies()),
         safe(() => tmdb.popularMovies()),
         safe(() => tmdb.topRatedMovies()),
-        safe(() => tmdb.upcomingMovies()),
+        safe(() => tmdb.upcomingMovies(1)),
+        safe(() => tmdb.upcomingMovies(2)),
         safe(() => tmdb.trendingSeries()),
-        safe(() => tmdb.upcomingSeries()),
+        safe(() => tmdb.upcomingSeries(1)),
+        safe(() => tmdb.upcomingSeries(2)),
       ]);
       if (cancelled) return;
+
+      const upcomingMovies = [...upcomingMovies1, ...upcomingMovies2];
+      const upcomingSeries = [...upcomingSeries1, ...upcomingSeries2];
 
       const today = new Date().toISOString().slice(0, 10);
       const future = (item: MediaItem, dateField: "release_date" | "first_air_date") =>
         Boolean(item[dateField] && item[dateField]! > today);
+      const seen = new Set<string>();
       const comingSoon = [
         ...upcomingMovies
           .filter((item) => future(item, "release_date"))
@@ -86,7 +94,14 @@ export default function HomePage() {
         ...upcomingSeries
           .filter((item) => future(item, "first_air_date"))
           .map((item) => ({ ...item, media_type: "tv" as const })),
-      ].sort(() => Math.random() - 0.5);
+      ]
+        .filter((item) => {
+          const key = `${item.media_type}-${item.id}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .sort(() => Math.random() - 0.5);
 
       const heroPool = [
         ...trendingMovies.slice(0, 4).map((item) => ({
