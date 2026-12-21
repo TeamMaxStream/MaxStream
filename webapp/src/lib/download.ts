@@ -25,6 +25,29 @@ const NOTIFY_ICON = "/app-icon.png";
 
 export type DownloadOutcome = "started" | "saved";
 
+let saveFolderHandle: any = null;
+
+export function getSaveFolderName(): string | null {
+  return saveFolderHandle?.name ?? null;
+}
+
+export async function pickSaveFolder(): Promise<string | null> {
+  if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
+    return null;
+  }
+  try {
+    const handle = await (window as any).showDirectoryPicker();
+    saveFolderHandle = handle;
+    return handle?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSaveFolder() {
+  saveFolderHandle = null;
+}
+
 export interface DownloadOptions {
   url: string;
   /** File name without extension. */
@@ -172,7 +195,7 @@ function subtitleExtension(rawUrl: string): string {
  * Send subtitle tracks to the browser download list next to the video. Only
  * relayable URLs are used, and every click stays inside the user gesture.
  */
-function downloadSubtitlesNatively(
+async function downloadSubtitlesNatively(
   subtitles: StreamSubtitle[] | undefined,
   filename: string,
 ) {
@@ -185,19 +208,41 @@ function downloadSubtitlesNatively(
     const rawLanguage = (track.language || track.label || `subtitle ${index + 1}`)
       .trim()
       .toLowerCase();
-    // Keep a short language code when possible so media players such as VLC
-    // auto-attach the file (e.g. "Movie.en.srt" attaches as English).
     const languageCode =
       rawLanguage.replace(/[^a-z0-9-]/g, "") || `subtitle${index + 1}`;
     let name = `${filename}.${languageCode}${extension}`;
     if (used.has(name)) name = `${filename}.${languageCode}.${index + 1}${extension}`;
     used.add(name);
     const href = buildProxyDownloadUrl(track.url, name);
-    if (href) clickDownload(href);
+    if (!href) continue;
+    if (saveFolderHandle) {
+      try {
+        const response = await fetch(href);
+        if (response.ok) {
+          const blob = await response.blob();
+          await saveBlob(blob, name);
+          continue;
+        }
+      } catch {
+        // Fall back to clickDownload.
+      }
+    }
+    clickDownload(href);
   }
 }
 
-function saveBlob(blob: Blob, filename: string) {
+async function saveBlob(blob: Blob, filename: string) {
+  if (saveFolderHandle) {
+    try {
+      const fileHandle = await saveFolderHandle.getFileHandle(filename, { create: true });
+      const writable = await fileHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return;
+    } catch {
+      // Fall back to the browser download manager.
+    }
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -474,7 +519,7 @@ async function downloadDirectInPage(
     : "video/mp4";
   const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
   const blob = new Blob(parts, { type: mime });
-  saveBlob(blob, `${filename}.mp4`);
+  await saveBlob(blob, `${filename}.mp4`);
   onProgress?.(1, "Saved to device Downloads.");
 }
 
@@ -547,7 +592,7 @@ async function downloadHls(
   const blob = new Blob(blobParts, {
     type: media.isFmp4 ? "video/mp4" : "video/mp2t",
   });
-  saveBlob(blob, `${filename}.${extension}`);
+  await saveBlob(blob, `${filename}.${extension}`);
   onProgress?.(1, "Saved to device Downloads.");
 }
 
@@ -572,9 +617,28 @@ export function startDownload({
   if (!hls) {
     const videoHref = buildProxyDownloadUrl(url, `${filename}.mp4`);
     if (videoHref) {
+      if (saveFolderHandle) {
+        void downloadSubtitlesNatively(subtitles, filename);
+        const tag = `maxstream-${filename}`;
+        onProgress?.(0, "Starting download…");
+        return downloadDirectInPage(videoHref, filename, onProgress, signal).then(
+          () => {
+            void showNotification("Download complete", `${filename} is saved.`, tag);
+            return "saved" as DownloadOutcome;
+          },
+          (error: Error) => {
+            void showNotification(
+              "Download failed",
+              error?.message || `Could not download ${filename}.`,
+              tag,
+            );
+            throw error;
+          },
+        );
+      }
       // Keep these clicks synchronous inside the user click gesture.
       clickDownload(videoHref);
-      downloadSubtitlesNatively(subtitles, filename);
+      void downloadSubtitlesNatively(subtitles, filename);
       onProgress?.(1, "Download started. Chrome saves it to your Downloads folder.");
       void showNotification(
         "Download started",
@@ -586,7 +650,7 @@ export function startDownload({
   }
 
   // Subtitle files can still go to the browser download list right away.
-  downloadSubtitlesNatively(subtitles, filename);
+  void downloadSubtitlesNatively(subtitles, filename);
   const tag = `maxstream-${filename}`;
   void showNotification("Download started", `Downloading ${filename}.`, tag);
   onProgress?.(0, "Starting download…");

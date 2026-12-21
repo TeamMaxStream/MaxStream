@@ -21,7 +21,12 @@ import {
 import { watchPath } from "../lib/navigation";
 import { applyPageMeta } from "../lib/meta";
 import { MAXSTREAM_API_SERVER, extractStream } from "../lib/worker";
-import { sanitizeFilename, startDownload } from "../lib/download";
+import {
+  getSaveFolderName,
+  pickSaveFolder,
+  sanitizeFilename,
+  startDownload,
+} from "../lib/download";
 import MediaRow from "../components/MediaRow";
 import TrailerModal from "../components/TrailerModal";
 import {
@@ -67,6 +72,7 @@ export default function DetailsPage() {
   const [selectedSubtitles, setSelectedSubtitles] = useState<Set<number>>(new Set());
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [saveFolderName, setSaveFolderName] = useState<string | null>(getSaveFolderName());
   const downloadAbortRef = useRef<AbortController | null>(null);
   const [, setProgressTick] = useState(0);
 
@@ -819,6 +825,24 @@ export default function DetailsPage() {
                   </div>
                 )}
                 {downloadNote && <p className="source-note">{downloadNote}</p>}
+                {"showDirectoryPicker" in window && (
+                  <div className="download-folder-row">
+                    <span className="source-note">
+                      Save folder: {saveFolderName || "Browser Downloads"}
+                    </span>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={async () => {
+                        const name = await pickSaveFolder();
+                        setSaveFolderName(name);
+                      }}
+                      disabled={downloadProgress !== null}
+                    >
+                      Choose folder
+                    </button>
+                  </div>
+                )}
                 <div className="download-sheet-actions">
                   <button
                     type="button"
