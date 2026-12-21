@@ -20,7 +20,7 @@ import {
 } from "../lib/storage";
 import { watchPath } from "../lib/navigation";
 import { applyPageMeta } from "../lib/meta";
-import { MAXSTREAM_API_SERVER, extractStream } from "../lib/worker";
+import { MAXSTREAM_API_SERVER, extractStream, pickH264QualityIndex } from "../lib/worker";
 import {
   sanitizeFilename,
   startDownload,
@@ -283,6 +283,7 @@ export default function DetailsPage() {
       setSelectedSubtitles(
         new Set((result.subtitles || []).map((_, index) => index)),
       );
+      setDownloadQuality(pickH264QualityIndex(result.qualities));
       setDownloadNote("");
     } catch (error) {
       setDownloadPick(null);
@@ -332,7 +333,9 @@ export default function DetailsPage() {
         if (!result.url && (!result.qualities || result.qualities.length === 0)) {
           throw new Error("No downloadable stream was found.");
         }
-        const quality = result.qualities?.[0];
+        const quality =
+          result.qualities?.[pickH264QualityIndex(result.qualities)] ||
+          result.qualities?.[0];
         const source = quality?.url || result.url;
         if (!source) throw new Error("No stream to download.");
         const isHls =

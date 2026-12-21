@@ -53,6 +53,22 @@ export function serverLabel(id: string): string {
   return SERVERS.find((server) => server.id === id)?.label || id;
 }
 
+/** Pick the highest H.264 quality index, falling back to the first entry. */
+export function pickH264QualityIndex(
+  qualities: { codec?: string; height?: number }[] | undefined,
+): number {
+  if (!qualities || qualities.length === 0) return 0;
+  const h264 = qualities
+    .map((quality, index) => ({ quality, index }))
+    .filter((entry) => entry.quality.codec !== "hevc");
+  const pool = h264.length > 0 ? h264 : qualities.map((quality, index) => ({ quality, index }));
+  let best = pool[0];
+  for (const entry of pool) {
+    if ((entry.quality.height || 0) > (best.quality.height || 0)) best = entry;
+  }
+  return best.index;
+}
+
 export interface ProviderHealth {
   id: string;
   label: string;
