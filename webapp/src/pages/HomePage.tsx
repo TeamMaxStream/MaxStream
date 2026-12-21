@@ -101,7 +101,11 @@ export default function HomePage() {
           seen.add(key);
           return true;
         })
-        .sort(() => Math.random() - 0.5);
+        .sort((a, b) => {
+          const da = a.release_date || a.first_air_date || "";
+          const db = b.release_date || b.first_air_date || "";
+          return da.localeCompare(db);
+        });
 
       const heroPool = [
         ...trendingMovies.slice(0, 4).map((item) => ({

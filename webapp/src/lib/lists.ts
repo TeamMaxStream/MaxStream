@@ -51,7 +51,7 @@ export const MEDIA_LISTS: Record<string, ListDef> = {
         tmdb.upcomingMovies(page),
         tmdb.upcomingSeries(page),
       ]);
-      return [
+      const combined = [
         ...filterUnreleased(movies, "release_date").map((item) => ({
           ...item,
           media_type: "movie" as const,
@@ -60,7 +60,12 @@ export const MEDIA_LISTS: Record<string, ListDef> = {
           ...item,
           media_type: "tv" as const,
         })),
-      ].sort(() => Math.random() - 0.5);
+      ];
+      return combined.sort((a, b) => {
+        const da = a.release_date || a.first_air_date || "";
+        const db = b.release_date || b.first_air_date || "";
+        return da.localeCompare(db);
+      });
     },
   },
   "trending-series": {
