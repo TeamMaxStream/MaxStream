@@ -14,8 +14,6 @@ import {
   getLatestSeriesProgress,
   getProgress,
   isInWatchlist,
-  progressKey,
-  saveProgress,
   progressPercent,
   subscribeStorage,
   toggleWatchlist,
@@ -242,25 +240,6 @@ export default function DetailsPage() {
       rating: details.vote_average,
     });
     setInWatchlist(next);
-  };
-
-  const markAsWatched = () => {
-    const season = mediaType === "movie" ? 0 : heroSeason;
-    const episode = mediaType === "movie" ? 0 : heroEpisode;
-    saveProgress({
-      key: progressKey(tmdbId, mediaType, season, episode),
-      tmdbId,
-      mediaType,
-      title: details.title,
-      poster,
-      backdrop: backdropUrl(details.backdrop_path, "w780"),
-      season,
-      episode,
-      position: 1,
-      duration: 1,
-      updatedAt: Date.now(),
-    });
-    setDownloadNote("Marked as watched.");
   };
 
   const closeDownload = () => {
@@ -544,13 +523,6 @@ export default function DetailsPage() {
                     : "Download"}
                 </button>
               )}
-              <button
-                type="button"
-                className="button secondary"
-                onClick={markAsWatched}
-              >
-                Mark as watched
-              </button>
             </div>
             {downloadNote && <p className="source-note">{downloadNote}</p>}
           </div>
