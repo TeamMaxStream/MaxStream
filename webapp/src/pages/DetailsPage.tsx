@@ -14,11 +14,14 @@ import {
   getLatestSeriesProgress,
   getProgress,
   isInWatchlist,
+  progressKey,
+  saveProgress,
   progressPercent,
   subscribeStorage,
   toggleWatchlist,
 } from "../lib/storage";
 import { watchPath } from "../lib/navigation";
+import { applyPageMeta } from "../lib/meta";
 import { MAXSTREAM_API_SERVER, extractStream } from "../lib/worker";
 import { sanitizeFilename, startDownload } from "../lib/download";
 import MediaRow from "../components/MediaRow";
@@ -141,6 +144,18 @@ export default function DetailsPage() {
   }, [tmdbId, mediaType]);
 
   useEffect(() => {
+    if (!details) return;
+    applyPageMeta({
+      title: details.title,
+      description: details.overview || "Watch on MaxStream.",
+      image: details.backdrop_path
+        ? `https://image.tmdb.org/t/p/w780${details.backdrop_path}`
+        : undefined,
+      url: window.location.href,
+    });
+  }, [details]);
+
+  useEffect(() => {
     return () => {
       downloadAbortRef.current?.abort();
       downloadAbortRef.current = null;
@@ -229,6 +244,25 @@ export default function DetailsPage() {
     setInWatchlist(next);
   };
 
+  const markAsWatched = () => {
+    const season = mediaType === "movie" ? 0 : heroSeason;
+    const episode = mediaType === "movie" ? 0 : heroEpisode;
+    saveProgress({
+      key: progressKey(tmdbId, mediaType, season, episode),
+      tmdbId,
+      mediaType,
+      title: details.title,
+      poster,
+      backdrop: backdropUrl(details.backdrop_path, "w780"),
+      season,
+      episode,
+      position: 1,
+      duration: 1,
+      updatedAt: Date.now(),
+    });
+    setDownloadNote("Marked as watched.");
+  };
+
   const closeDownload = () => {
     downloadAbortRef.current?.abort();
     downloadAbortRef.current = null;
@@ -297,10 +331,12 @@ export default function DetailsPage() {
     setSeasonDownloadBusy(true);
     let done = 0;
     let failed = 0;
-    for (const ep of releasedEpisodes) {
+    const total = releasedEpisodes.length;
+    for (let index = 0; index < releasedEpisodes.length; index += 1) {
+      const ep = releasedEpisodes[index];
       if (controller.signal.aborted) break;
       const base = episodeBaseName(selectedSeason, ep.episode_number, ep.name);
-      setDownloadNote(`Finding stream for ${base}…`);
+      setDownloadNote(`Episode ${index + 1} of ${total}: finding stream for ${base}…`);
       try {
         const result = await extractStream({
           tmdbId,
@@ -319,7 +355,7 @@ export default function DetailsPage() {
         if (!source) throw new Error("No stream to download.");
         const isHls =
           result.type === "hls" || source.toLowerCase().includes(".m3u8");
-        setDownloadNote(`Downloading ${base}…`);
+        setDownloadNote(`Episode ${index + 1} of ${total}: downloading ${base}…`);
         await startDownload({
           url: source,
           isHls,
@@ -508,6 +544,13 @@ export default function DetailsPage() {
                     : "Download"}
                 </button>
               )}
+              <button
+                type="button"
+                className="button secondary"
+                onClick={markAsWatched}
+              >
+                Mark as watched
+              </button>
             </div>
             {downloadNote && <p className="source-note">{downloadNote}</p>}
           </div>
@@ -540,6 +583,15 @@ export default function DetailsPage() {
                 <DownloadIcon width={14} height={14} />
                 {seasonDownloadBusy ? "Downloading…" : "Download season"}
               </button>
+              {seasonDownloadBusy && (
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => downloadAbortRef.current?.abort()}
+                >
+                  Cancel
+                </button>
+              )}
             </div>
             {episodesLoading ? (
               <div className="episode-list">

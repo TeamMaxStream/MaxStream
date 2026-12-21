@@ -249,12 +249,27 @@ function cloudTimestamp(): number {
   return Date.now();
 }
 
+function pushWithRetry(
+  path: string,
+  value: unknown,
+  label: string,
+  attempts = 2,
+): void {
+  const tryPush = (remaining: number) => {
+    set(ref(rtdb, path), value).catch((error) => {
+      console.warn(`Sync: ${label} push failed`, error);
+      if (remaining > 1) {
+        window.setTimeout(() => tryPush(remaining - 1), 1000);
+      }
+    });
+  };
+  tryPush(attempts);
+}
+
 function pushWatchlistItem(item: WatchlistItem): void {
   if (!activeUid || !activeProfileId) return;
   const path = `${watchlistPath(activeUid, activeProfileId)}/${watchlistCloudKey(item.tmdbId, item.mediaType)}`;
-  set(ref(rtdb, path), toCloudWatchlist(item)).catch((error) => {
-    console.warn("Sync: watchlist push failed", error);
-  });
+  pushWithRetry(path, toCloudWatchlist(item), "watchlist");
 }
 
 function removeWatchlistItem(tmdbId: string, mediaType: MediaType): void {
@@ -270,9 +285,7 @@ function pushProgress(progress: WatchProgress): void {
   const path = `${historyPath(activeUid, activeProfileId)}/${historyCloudKey(progress)}`;
   const payload = toCloudHistory(progress);
   payload.timestamp = progress.updatedAt || cloudTimestamp();
-  set(ref(rtdb, path), payload).catch((error) => {
-    console.warn("Sync: progress push failed", error);
-  });
+  pushWithRetry(path, payload, "progress");
 }
 
 function removeProgressCloud(progress: WatchProgress | undefined, key: string) {
@@ -299,15 +312,17 @@ function removeProgressCloud(progress: WatchProgress | undefined, key: string) {
 
 function pushSettings(settings: WebSettings): void {
   if (!activeUid) return;
-  set(ref(rtdb, settingsPath(activeUid)), {
-    preferredServer: settings.preferredServer || "",
-    preferredQuality: settings.preferredQuality || "",
-    subtitleLanguage: settings.subtitleLanguage || "",
-    subtitleSize: settings.subtitleSize || "normal",
-    updatedAt: Date.now(),
-  }).catch((error) => {
-    console.warn("Sync: settings push failed", error);
-  });
+  pushWithRetry(
+    settingsPath(activeUid),
+    {
+      preferredServer: settings.preferredServer || "",
+      preferredQuality: settings.preferredQuality || "",
+      subtitleLanguage: settings.subtitleLanguage || "",
+      subtitleSize: settings.subtitleSize || "normal",
+      updatedAt: Date.now(),
+    },
+    "settings",
+  );
 }
 
 function parseCloudSettings(value: Record<string, any> | null): WebSettings {

@@ -246,6 +246,8 @@ export default function PlayerPage() {
   const [sheetEpisodesLoading, setSheetEpisodesLoading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [downloadNote, setDownloadNote] = useState("");
+  const [downloadSheetOpen, setDownloadSheetOpen] = useState(false);
+  const [selectedSubtitles, setSelectedSubtitles] = useState<Set<number>>(new Set());
   const downloadAbortRef = useRef<AbortController | null>(null);
 
   const pipSupported = useMemo(
@@ -1085,7 +1087,14 @@ export default function PlayerPage() {
     };
   }, [stream]);
 
-  const downloadCurrent = async () => {
+  const openDownloadSheet = () => {
+    if (!stream) return;
+    setSelectedSubtitles(new Set((stream.subtitles || []).map((_, index) => index)));
+    setDownloadSheetOpen(true);
+    setDownloadNote("");
+  };
+
+  const confirmDownload = async () => {
     if (!stream || downloadProgress !== null) return;
     const quality = stream.qualities?.[qualityIndex];
     const source = quality?.url || stream.url;
@@ -1120,7 +1129,9 @@ export default function PlayerPage() {
         url: source,
         isHls,
         filename: sanitizeFilename(name),
-        subtitles: stream.subtitles,
+        subtitles: (stream.subtitles || []).filter((_, index) =>
+          selectedSubtitles.has(index),
+        ),
         signal: controller.signal,
         onProgress: (progress, detail) => {
           setDownloadProgress(progress);
@@ -1135,6 +1146,7 @@ export default function PlayerPage() {
           ? "Download started. Chrome saves the video and subtitles to your Downloads folder."
           : "Download saved to your device Downloads folder.",
       );
+      setDownloadSheetOpen(false);
     } catch (error) {
       setDownloadProgress(null);
       const err = error as Error;
@@ -1612,7 +1624,7 @@ export default function PlayerPage() {
                       <button
                         type="button"
                         className="button secondary small"
-                        onClick={() => void downloadCurrent()}
+                        onClick={() => void openDownloadSheet()}
                         disabled={!stream || loading || downloadProgress !== null}
                       >
                         <DownloadIcon width={14} height={14} />
@@ -1713,6 +1725,114 @@ export default function PlayerPage() {
                     )}
                   </>
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+        {downloadSheetOpen && (
+          <div
+            className="modal-backdrop"
+            onClick={() => {
+              if (downloadProgress === null) {
+                setDownloadSheetOpen(false);
+              }
+            }}
+          >
+            <div
+              className="download-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Download"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="download-sheet-head">
+                <h3>Download</h3>
+                {downloadProgress === null && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setDownloadSheetOpen(false)}
+                    aria-label="Close download dialog"
+                  >
+                    <CloseIcon width={18} height={18} />
+                  </button>
+                )}
+              </div>
+              {stream?.qualities && stream.qualities.length > 0 && (
+                <div className="download-quality-list">
+                  {stream.qualities.map((quality, index) => (
+                    <button
+                      key={`${quality.label}-${index}`}
+                      type="button"
+                      className={
+                        index === qualityIndex
+                          ? "button secondary small active"
+                          : "button secondary small"
+                      }
+                      onClick={() => setQualityIndex(index)}
+                      disabled={downloadProgress !== null}
+                    >
+                      {quality.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {stream?.subtitles && stream.subtitles.length > 0 && (
+                <div className="download-subtitle-list">
+                  <p className="source-note">Subtitles to download:</p>
+                  {stream.subtitles.map((subtitle, index) => (
+                    <label className="download-subtitle-item" key={`${subtitle.language}-${index}`}>
+                      <input
+                        type="checkbox"
+                        checked={selectedSubtitles.has(index)}
+                        onChange={(event) => {
+                          setSelectedSubtitles((previous) => {
+                            const next = new Set(previous);
+                            if (event.target.checked) next.add(index);
+                            else next.delete(index);
+                            return next;
+                          });
+                        }}
+                        disabled={downloadProgress !== null}
+                      />
+                      <span>
+                        {subtitle.label || subtitle.language || `Subtitle ${index + 1}`}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {downloadProgress !== null && (
+                <div
+                  className="player-download-bar"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(downloadProgress * 100)}
+                >
+                  <span style={{ width: `${Math.round(downloadProgress * 100)}%` }} />
+                </div>
+              )}
+              {downloadNote && <p className="source-note">{downloadNote}</p>}
+              <div className="download-sheet-actions">
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => void confirmDownload()}
+                  disabled={downloadProgress !== null}
+                >
+                  <DownloadIcon width={16} height={16} />
+                  {downloadProgress !== null
+                    ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                    : "Download"}
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => setDownloadSheetOpen(false)}
+                >
+                  {downloadProgress !== null ? "Cancel" : "Close"}
+                </button>
               </div>
             </div>
           </div>
