@@ -1482,6 +1482,21 @@ img {
   color: #fff;
 }
 
+.download-subtitle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.download-subtitle-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #ddd;
+  cursor: pointer;
+}
+
 .download-sheet-actions {
   display: flex;
   gap: 10px;

@@ -63,6 +63,7 @@ export default function DetailsPage() {
   const [seasonDownloadBusy, setSeasonDownloadBusy] = useState(false);
   const [downloadResult, setDownloadResult] = useState<StreamResult | null>(null);
   const [downloadQuality, setDownloadQuality] = useState(0);
+  const [selectedSubtitles, setSelectedSubtitles] = useState<Set<number>>(new Set());
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
@@ -233,6 +234,7 @@ export default function DetailsPage() {
     downloadAbortRef.current = null;
     setDownloadPick(null);
     setDownloadResult(null);
+    setSelectedSubtitles(new Set());
     setDownloadBusy(false);
     setDownloadProgress(null);
   };
@@ -262,6 +264,9 @@ export default function DetailsPage() {
         throw new Error("No downloadable stream was found.");
       }
       setDownloadResult(result);
+      setSelectedSubtitles(
+        new Set((result.subtitles || []).map((_, index) => index)),
+      );
       setDownloadNote("");
     } catch (error) {
       setDownloadPick(null);
@@ -364,7 +369,9 @@ export default function DetailsPage() {
         url: source,
         isHls,
         filename,
-        subtitles: downloadResult.subtitles,
+        subtitles: (downloadResult.subtitles || []).filter(
+          (_, index) => selectedSubtitles.has(index),
+        ),
         signal: controller.signal,
         onProgress: (progress, detail) => {
           setDownloadProgress(progress);
@@ -743,6 +750,31 @@ export default function DetailsPage() {
                       ))}
                     </div>
                   )}
+                {downloadResult.subtitles && downloadResult.subtitles.length > 0 && (
+                  <div className="download-subtitle-list">
+                    <p className="source-note">Subtitles to download:</p>
+                    {downloadResult.subtitles.map((subtitle, index) => (
+                      <label className="download-subtitle-item" key={`${subtitle.language}-${index}`}>
+                        <input
+                          type="checkbox"
+                          checked={selectedSubtitles.has(index)}
+                          onChange={(event) => {
+                            setSelectedSubtitles((previous) => {
+                              const next = new Set(previous);
+                              if (event.target.checked) next.add(index);
+                              else next.delete(index);
+                              return next;
+                            });
+                          }}
+                          disabled={downloadProgress !== null}
+                        />
+                        <span>
+                          {subtitle.label || subtitle.language || `Subtitle ${index + 1}`}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
                 <p className="source-note">
                   The video is saved with its subtitles to your device
                   Downloads folder.
