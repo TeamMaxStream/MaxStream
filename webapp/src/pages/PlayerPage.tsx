@@ -28,8 +28,6 @@ import {
   type SubtitleSize,
 } from "../lib/settings";
 import {
-  getSaveFolderName,
-  pickSaveFolder,
   sanitizeFilename,
   startDownload,
 } from "../lib/download";
@@ -250,7 +248,6 @@ export default function PlayerPage() {
   const [sheetEpisodes, setSheetEpisodes] = useState<Episode[]>([]);
   const [sheetEpisodesLoading, setSheetEpisodesLoading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
-  const [saveFolderName, setSaveFolderName] = useState<string | null>(getSaveFolderName());
   const [downloadNote, setDownloadNote] = useState("");
   const [downloadSheetOpen, setDownloadSheetOpen] = useState(false);
   const [selectedSubtitles, setSelectedSubtitles] = useState<Set<number>>(new Set());
@@ -1820,24 +1817,6 @@ export default function PlayerPage() {
                 </div>
               )}
               {downloadNote && <p className="source-note">{downloadNote}</p>}
-              {"showDirectoryPicker" in window && (
-                <div className="download-folder-row">
-                  <span className="source-note">
-                    Save folder: {saveFolderName || "Browser Downloads"}
-                  </span>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={async () => {
-                      const name = await pickSaveFolder();
-                      setSaveFolderName(name);
-                    }}
-                    disabled={downloadProgress !== null}
-                  >
-                    Choose folder
-                  </button>
-                </div>
-              )}
               <div className="download-sheet-actions">
                 <button
                   type="button"

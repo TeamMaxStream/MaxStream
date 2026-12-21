@@ -113,38 +113,6 @@ function updateDownloadTask(id: string, patch: Partial<DownloadTask>) {
 
 export type DownloadOutcome = "started" | "saved";
 
-let saveFolderHandle: any = null;
-
-export function getSaveFolderName(): string | null {
-  return saveFolderHandle?.name ?? null;
-}
-
-export async function pickSaveFolder(): Promise<string | null> {
-  if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
-    return null;
-  }
-  try {
-    const handle = await (window as any).showDirectoryPicker({
-      mode: "readwrite",
-    });
-    // Make sure write permission is actually granted for this handle.
-    if (typeof handle?.requestPermission === "function") {
-      const permission = await handle.requestPermission({ mode: "readwrite" });
-      if (permission !== "granted") {
-        return null;
-      }
-    }
-    saveFolderHandle = handle;
-    return handle?.name ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export function clearSaveFolder() {
-  saveFolderHandle = null;
-}
-
 export interface DownloadOptions {
   url: string;
   /** File name without extension. */
@@ -314,46 +282,6 @@ async function downloadSubtitlesNatively(
     if (!href) continue;
     const taskId = createDownloadTask(name, "subtitle");
     updateDownloadTask(taskId, { status: "downloading", progress: 0 });
-    if (saveFolderHandle) {
-      try {
-        const response = await fetch(href);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const total = Number(response.headers.get("Content-Length") || 0);
-        const reader = response.body?.getReader();
-        const chunks: Uint8Array[] = [];
-        let received = 0;
-        if (reader) {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (!value) continue;
-            chunks.push(value);
-            received += value.byteLength;
-            const progress = total > 0 ? Math.min(0.99, received / total) : 0;
-            updateDownloadTask(taskId, {
-              status: "downloading",
-              progress,
-              detail: total > 0 ? `${Math.round(progress * 100)}%` : "Downloading…",
-            });
-          }
-        } else {
-          const buffer = new Uint8Array(await response.arrayBuffer());
-          chunks.push(buffer);
-          received = buffer.byteLength;
-        }
-        const blob = new Blob(chunks as unknown as BlobPart[]);
-        await saveBlob(blob, name);
-        updateDownloadTask(taskId, { status: "completed", progress: 1, detail: "Saved" });
-        continue;
-      } catch (error) {
-        const err = error as Error;
-        updateDownloadTask(taskId, {
-          status: err?.name === "AbortError" ? "cancelled" : "failed",
-          error: err?.message,
-        });
-        // Fall back to clickDownload.
-      }
-    }
     clickDownload(href);
     updateDownloadTask(taskId, {
       status: "started",
@@ -364,28 +292,6 @@ async function downloadSubtitlesNatively(
 }
 
 async function saveBlob(blob: Blob, filename: string) {
-  if (saveFolderHandle) {
-    try {
-      if (typeof saveFolderHandle.requestPermission === "function") {
-        const permission = await saveFolderHandle.requestPermission({
-          mode: "readwrite",
-        });
-        if (permission !== "granted") {
-          throw new Error("Write permission was not granted.");
-        }
-      }
-      const fileHandle = await saveFolderHandle.getFileHandle(filename, {
-        create: true,
-      });
-      const writable = await fileHandle.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      return;
-    } catch (error) {
-      // Fall back to the browser download manager.
-      console.warn("Save folder write failed, falling back to Downloads.", error);
-    }
-  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -616,22 +522,6 @@ async function decryptAes128(
   return new Uint8Array(plain);
 }
 
-async function openFolderWritable(filename: string): Promise<any | null> {
-  if (!saveFolderHandle) return null;
-  if (typeof saveFolderHandle.requestPermission === "function") {
-    const permission = await saveFolderHandle.requestPermission({
-      mode: "readwrite",
-    });
-    if (permission !== "granted") {
-      throw new Error("Write permission was not granted for the save folder.");
-    }
-  }
-  const fileHandle = await saveFolderHandle.getFileHandle(filename, {
-    create: true,
-  });
-  return fileHandle.createWritable();
-}
-
 async function downloadDirectInPage(
   url: string,
   filename: string,
@@ -640,8 +530,6 @@ async function downloadDirectInPage(
 ) {
   const taskId = createDownloadTask(`${filename}.mp4`, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0 });
-  let writable: any = null;
-  let streamedToFolder = false;
   try {
     const response = await fetch(url, { signal });
     if (!response.ok) {
@@ -651,47 +539,33 @@ async function downloadDirectInPage(
     const chunks: Uint8Array[] = [];
     let received = 0;
 
-    // When a save folder is chosen, stream bytes straight to disk instead of
-    // buffering the whole video in memory (which fails for large files).
-    if (saveFolderHandle) {
-      writable = await openFolderWritable(`${filename}.mp4`);
-      streamedToFolder = true;
-    }
-
     if (response.body) {
       const reader = response.body.getReader();
       for (;;) {
-        if (signal?.aborted) {
-          throw new DOMException("Download cancelled.", "AbortError");
-        }
         const { done, value } = await reader.read();
         if (done) break;
         if (!value) continue;
-        if (writable) {
-          await writable.write(value);
-        } else {
-          chunks.push(value);
-        }
+        chunks.push(value);
         received += value.byteLength;
         const progress = total > 0 ? Math.min(0.99, received / total) : 0;
-        const detail =
+        onProgress?.(
+          progress,
           total > 0
             ? `Downloading… ${Math.round((received / total) * 100)}%`
-            : "Downloading…";
-        onProgress?.(progress, detail);
+            : "Downloading…",
+        );
         updateDownloadTask(taskId, {
           status: "downloading",
           progress,
-          detail,
+          detail:
+            total > 0
+              ? `Downloading… ${Math.round((received / total) * 100)}%`
+              : "Downloading…",
         });
       }
     } else {
       const buffer = new Uint8Array(await response.arrayBuffer());
-      if (writable) {
-        await writable.write(buffer);
-      } else {
-        chunks.push(buffer);
-      }
+      chunks.push(buffer);
       received = buffer.byteLength;
       onProgress?.(0.99, "Saving…");
       updateDownloadTask(taskId, { status: "downloading", progress: 0.99, detail: "Saving…" });
@@ -701,19 +575,13 @@ async function downloadDirectInPage(
       throw new Error("The stream returned no data.");
     }
 
-    if (writable) {
-      await writable.close();
-      writable = null;
-    } else {
-      const contentType = response.headers.get("Content-Type") || "";
-      const mime = contentType.toLowerCase().startsWith("video/")
-        ? contentType.split(";")[0]
-        : "video/mp4";
-      const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
-      const blob = new Blob(parts, { type: mime });
-      await saveBlob(blob, `${filename}.mp4`);
-    }
-
+    const contentType = response.headers.get("Content-Type") || "";
+    const mime = contentType.toLowerCase().startsWith("video/")
+      ? contentType.split(";")[0]
+      : "video/mp4";
+    const parts: BlobPart[] = chunks.map((chunk) => chunk as unknown as BlobPart);
+    const blob = new Blob(parts, { type: mime });
+    await saveBlob(blob, `${filename}.mp4`);
     onProgress?.(1, "Saved to device Downloads.");
     updateDownloadTask(taskId, {
       status: "completed",
@@ -721,14 +589,6 @@ async function downloadDirectInPage(
       detail: "Saved",
     });
   } catch (error) {
-    if (writable) {
-      try {
-        await writable.abort();
-      } catch {
-        // Ignore abort errors.
-      }
-      writable = null;
-    }
     const err = error as Error;
     updateDownloadTask(taskId, {
       status: err?.name === "AbortError" ? "cancelled" : "failed",
@@ -746,7 +606,6 @@ async function downloadHls(
 ) {
   const taskId = createDownloadTask(filename, "video");
   updateDownloadTask(taskId, { status: "downloading", progress: 0, detail: "Reading playlist…" });
-  let writable: any = null;
   try {
     onProgress?.(0, "Reading playlist…");
   let playlistUrl = url;
@@ -776,17 +635,11 @@ async function downloadHls(
   const total = media.segments.length;
   const keyCache = new Map<string, Uint8Array>();
   const parts: Uint8Array[] = [];
-  const extension = media.isFmp4 ? "mp4" : "ts";
-  if (saveFolderHandle) {
-    writable = await openFolderWritable(`${filename}.${extension}`);
-  }
 
   onProgress?.(0.01, `Downloading 0 of ${total} parts…`);
 
   if (media.mapUrl) {
-    const mapData = await fetchBytes(media.mapUrl, signal);
-    if (writable) await writable.write(mapData);
-    else parts.push(mapData);
+    parts.push(await fetchBytes(media.mapUrl, signal));
   }
 
   for (let index = 0; index < media.segments.length; index += 1) {
@@ -804,8 +657,7 @@ async function downloadHls(
       const iv = segment.key.iv || sequenceIv(segment.sequence);
       data = await decryptAes128(data, keyBytes, iv);
     }
-    if (writable) await writable.write(data);
-    else parts.push(data);
+    parts.push(data);
     const progress = 0.01 + ((index + 1) / total) * 0.98;
     const clamped = Math.min(0.99, progress);
     onProgress?.(
@@ -819,16 +671,12 @@ async function downloadHls(
     });
   }
 
-  if (writable) {
-    await writable.close();
-    writable = null;
-  } else {
-    const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
-    const blob = new Blob(blobParts, {
-      type: media.isFmp4 ? "video/mp4" : "video/mp2t",
-    });
-    await saveBlob(blob, `${filename}.${extension}`);
-  }
+  const blobParts: BlobPart[] = parts.map((part) => part as unknown as BlobPart);
+  const extension = media.isFmp4 ? "mp4" : "ts";
+  const blob = new Blob(blobParts, {
+    type: media.isFmp4 ? "video/mp4" : "video/mp2t",
+  });
+  await saveBlob(blob, `${filename}.${extension}`);
   updateDownloadTask(taskId, {
     filename: `${filename}.${extension}`,
     status: "completed",
@@ -837,14 +685,6 @@ async function downloadHls(
   });
   onProgress?.(1, "Saved to device Downloads.");
   } catch (error) {
-    if (writable) {
-      try {
-        await writable.abort();
-      } catch {
-        // Ignore abort errors.
-      }
-      writable = null;
-    }
     const err = error as Error;
     updateDownloadTask(taskId, {
       status: err?.name === "AbortError" ? "cancelled" : "failed",
@@ -875,25 +715,6 @@ export function startDownload({
   if (!hls) {
     const videoHref = buildProxyDownloadUrl(url, `${filename}.mp4`);
     if (videoHref) {
-      if (saveFolderHandle) {
-        void downloadSubtitlesNatively(subtitles, filename);
-        const tag = `maxstream-${filename}`;
-        onProgress?.(0, "Starting download…");
-        return downloadDirectInPage(videoHref, filename, onProgress, signal).then(
-          () => {
-            void showNotification("Download complete", `${filename} is saved.`, tag);
-            return "saved" as DownloadOutcome;
-          },
-          (error: Error) => {
-            void showNotification(
-              "Download failed",
-              error?.message || `Could not download ${filename}.`,
-              tag,
-            );
-            throw error;
-          },
-        );
-      }
       // Keep these clicks synchronous inside the user click gesture.
       clickDownload(videoHref);
       const startedTaskId = createDownloadTask(`${filename}.mp4`, "video");
