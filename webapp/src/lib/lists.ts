@@ -47,10 +47,15 @@ export const MEDIA_LISTS: Record<string, ListDef> = {
     title: "Coming Soon",
     subtitle: "Movies and series that release soon.",
     fetchPage: async (page) => {
-      const [movies, series] = await Promise.all([
-        tmdb.upcomingMovies(page),
-        tmdb.upcomingSeries(page),
+      if (page > 1) return [];
+      const pages = [1, 2, 3];
+      const [moviePages, seriesPages] = await Promise.all([
+        Promise.all(pages.map((p) => tmdb.upcomingMovies(p))),
+        Promise.all(pages.map((p) => tmdb.upcomingSeries(p))),
       ]);
+      const movies = moviePages.flat();
+      const series = seriesPages.flat();
+      const seen = new Set<string>();
       const combined = [
         ...filterUnreleased(movies, "release_date").map((item) => ({
           ...item,
@@ -60,7 +65,12 @@ export const MEDIA_LISTS: Record<string, ListDef> = {
           ...item,
           media_type: "tv" as const,
         })),
-      ];
+      ].filter((item) => {
+        const key = `${item.media_type}-${item.id}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
       return combined.sort((a, b) => {
         const da = a.release_date || a.first_air_date || "";
         const db = b.release_date || b.first_air_date || "";
