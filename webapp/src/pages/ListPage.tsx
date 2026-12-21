@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { MediaType } from "../types";
 import { isTmdbConfigured } from "../lib/tmdb";
@@ -60,6 +61,30 @@ function ListContent({
   const { items, loading, loadingMore, error, hasMore, loadMore, sentinelRef } =
     usePagedList(`list:${listId}`, isTmdbConfigured() ? fetchPage : () => Promise.resolve([]), mediaType);
 
+  const isComingSoon = listId === "coming-soon";
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+
+  const itemReleaseYear = (item: import("../types").MediaItem): number | null => {
+    const date = item.release_date || item.first_air_date;
+    if (!date) return null;
+    const year = new Date(`${date}T00:00:00`).getFullYear();
+    return Number.isFinite(year) ? year : null;
+  };
+  const currentYear = new Date().getFullYear();
+  const availableYears = Array.from(
+    new Set(
+      items
+        .map((item) => itemReleaseYear(item))
+        .filter((year): year is number => year !== null),
+    ),
+  );
+  const yearOptions = Array.from(
+    new Set([currentYear, currentYear + 1, ...availableYears]),
+  ).sort((a, b) => a - b);
+  const visibleItems = isComingSoon
+    ? items.filter((item) => itemReleaseYear(item) === selectedYear)
+    : items;
+
   return (
     <div className="list-page">
       <div className="page-heading list-heading">
@@ -96,16 +121,31 @@ function ListContent({
         </div>
       )}
 
-      {!loading && !error && items.length === 0 && isTmdbConfigured() && (
+      {isComingSoon && (
+        <div className="filter-row year-filter-row">
+          {yearOptions.map((year) => (
+            <button
+              key={year}
+              type="button"
+              className={`chip ${selectedYear === year ? "active" : ""}`}
+              onClick={() => setSelectedYear(year)}
+            >
+              {year}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && visibleItems.length === 0 && isTmdbConfigured() && (
         <div className="empty-state">
           <p>No titles found.</p>
         </div>
       )}
 
-      {!loading && items.length > 0 && (
+      {!loading && visibleItems.length > 0 && (
         <>
           <div className="poster-grid">
-            {items.map((item) => {
+            {visibleItems.map((item) => {
               const type: MediaType =
                 item.media_type === "tv" ? "tv" : mediaType || "movie";
               return (
