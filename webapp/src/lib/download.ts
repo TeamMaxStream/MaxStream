@@ -182,11 +182,15 @@ function downloadSubtitlesNatively(
     const track = subtitles[index];
     if (!track?.url) continue;
     const extension = subtitleExtension(track.url);
-    const label = sanitizeFilename(
-      track.language || track.label || `subtitle ${index + 1}`,
-    );
-    let name = `${filename} - ${label}${extension}`;
-    if (used.has(name)) name = `${filename} - ${label} ${index + 1}${extension}`;
+    const rawLanguage = (track.language || track.label || `subtitle ${index + 1}`)
+      .trim()
+      .toLowerCase();
+    // Keep a short language code when possible so media players such as VLC
+    // auto-attach the file (e.g. "Movie.en.srt" attaches as English).
+    const languageCode =
+      rawLanguage.replace(/[^a-z0-9-]/g, "") || `subtitle${index + 1}`;
+    let name = `${filename}.${languageCode}${extension}`;
+    if (used.has(name)) name = `${filename}.${languageCode}.${index + 1}${extension}`;
     used.add(name);
     const href = buildProxyDownloadUrl(track.url, name);
     if (href) clickDownload(href);
