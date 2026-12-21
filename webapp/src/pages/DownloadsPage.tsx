@@ -89,8 +89,7 @@ export default function DownloadsPage() {
                     )}
                     <div className="row-actions" style={{ marginTop: 8 }}>
                       {(task.status === "downloading" ||
-                        task.status === "queued" ||
-                        task.status === "started") && (
+                        task.status === "queued") && (
                           <button
                             type="button"
                             className="button secondary small"

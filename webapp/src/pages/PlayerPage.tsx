@@ -1117,10 +1117,6 @@ export default function PlayerPage() {
     downloadAbortRef.current = null;
     setDownloadProgress(null);
     setDownloadNote("");
-    return () => {
-      downloadAbortRef.current?.abort();
-      downloadAbortRef.current = null;
-    };
   }, [stream]);
 
   const openDownloadSheet = () => {

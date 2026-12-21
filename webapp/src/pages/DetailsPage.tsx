@@ -156,12 +156,7 @@ export default function DetailsPage() {
     });
   }, [details]);
 
-  useEffect(() => {
-    return () => {
-      downloadAbortRef.current?.abort();
-      downloadAbortRef.current = null;
-    };
-  }, []);
+  // Downloads keep running in the background; cancel via the Downloads page.
 
   if (loading) {
     return (
