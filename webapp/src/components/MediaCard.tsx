@@ -15,6 +15,17 @@ export default function MediaCard({ item, mediaType }: Props) {
   const title = itemTitle(item);
   const year = itemYear(item);
   const rating = item.vote_average || 0;
+  const releaseDate = item.release_date || item.first_air_date;
+  const isUpcoming = Boolean(
+    releaseDate && new Date(`${releaseDate}T00:00:00`) > new Date(),
+  );
+  const releaseDateLabel = isUpcoming
+    ? new Date(`${releaseDate}T00:00:00`).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "";
 
   return (
     <Link
@@ -35,7 +46,11 @@ export default function MediaCard({ item, mediaType }: Props) {
       </div>
       <div className="media-card-info">
         <p className="media-card-title">{title}</p>
-        {year && <p className="media-card-year">{year}</p>}
+        {releaseDateLabel ? (
+          <p className="media-card-year">{releaseDateLabel}</p>
+        ) : (
+          year && <p className="media-card-year">{year}</p>
+        )}
       </div>
     </Link>
   );
