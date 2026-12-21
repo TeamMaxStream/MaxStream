@@ -92,12 +92,20 @@ function buildProxyDownloadUrl(rawUrl: string, filename: string): string | null 
 function clickDownload(href: string) {
   const link = document.createElement("a");
   link.href = href;
-  // No download attribute: the relay sends Content-Disposition with the name.
   link.rel = "noopener";
   link.style.display = "none";
+  // The relay sends Content-Disposition, but setting download too makes Chrome
+  // treat the click as a download even when several files are saved at once.
+  try {
+    const parsed = new URL(href, window.location.origin);
+    const name = parsed.searchParams.get("name");
+    if (name) link.download = name;
+  } catch {
+    // Keep the href-only behavior.
+  }
   document.body.appendChild(link);
   link.click();
-  link.remove();
+  window.setTimeout(() => link.remove(), 1000);
 }
 
 /** Ask for notification permission while the click gesture is still active. */

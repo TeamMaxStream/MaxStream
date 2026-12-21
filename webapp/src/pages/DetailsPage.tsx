@@ -60,7 +60,6 @@ export default function DetailsPage() {
   const [episodesLoading, setEpisodesLoading] = useState(false);
   const [downloadNote, setDownloadNote] = useState("");
   const [downloadPick, setDownloadPick] = useState<DownloadPick | null>(null);
-  const [downloadChooserOpen, setDownloadChooserOpen] = useState(false);
   const [seasonDownloadBusy, setSeasonDownloadBusy] = useState(false);
   const [downloadResult, setDownloadResult] = useState<StreamResult | null>(null);
   const [downloadQuality, setDownloadQuality] = useState(0);
@@ -277,18 +276,14 @@ export default function DetailsPage() {
     }
   };
 
-  const pickEpisodes = () => {
-    setDownloadChooserOpen(false);
-    setDownloadNote("Choose an episode below and tap Download.");
-    const section = document.querySelector(".episodes-section");
-    if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
   const downloadWholeSeason = async () => {
     if (seasonDownloadBusy || downloadBusy || downloadProgress !== null) return;
-    setDownloadChooserOpen(false);
-    if (episodes.length === 0) {
-      setDownloadNote("No episodes found for this season.");
+    const releasedEpisodes = episodes.filter(
+      (ep) =>
+        !ep.air_date || new Date(`${ep.air_date}T00:00:00`) <= new Date(),
+    );
+    if (releasedEpisodes.length === 0) {
+      setDownloadNote("No released episodes to download for this season.");
       return;
     }
     downloadAbortRef.current?.abort();
@@ -297,7 +292,7 @@ export default function DetailsPage() {
     setSeasonDownloadBusy(true);
     let done = 0;
     let failed = 0;
-    for (const ep of episodes) {
+    for (const ep of releasedEpisodes) {
       if (controller.signal.aborted) break;
       const base = episodeBaseName(selectedSeason, ep.episode_number, ep.name);
       setDownloadNote(`Finding stream for ${base}…`);
@@ -493,29 +488,19 @@ export default function DetailsPage() {
                 {inWatchlist ? <CheckIcon width={18} height={18} /> : <PlusIcon width={18} height={18} />}
                 {inWatchlist ? "In watchlist" : "Add to watchlist"}
               </button>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => {
-                  if (mediaType === "tv") {
-                    setDownloadChooserOpen(true);
-                  } else {
-                    void openDownload(heroDownloadPick);
-                  }
-                }}
-                disabled={
-                  downloadBusy ||
-                  downloadProgress !== null ||
-                  seasonDownloadBusy
-                }
-              >
-                <DownloadIcon width={18} height={18} />
-                {seasonDownloadBusy
-                  ? "Downloading season…"
-                  : downloadProgress !== null
+              {mediaType === "movie" && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => void openDownload(heroDownloadPick)}
+                  disabled={downloadBusy || downloadProgress !== null}
+                >
+                  <DownloadIcon width={18} height={18} />
+                  {downloadProgress !== null
                     ? `Downloading ${Math.round(downloadProgress * 100)}%`
                     : "Download"}
-              </button>
+                </button>
+              )}
             </div>
             {downloadNote && <p className="source-note">{downloadNote}</p>}
           </div>
@@ -568,6 +553,9 @@ export default function DetailsPage() {
             ) : (
               <div className="episode-list">
                 {episodes.map((ep) => {
+                  const released =
+                    !ep.air_date ||
+                    new Date(`${ep.air_date}T00:00:00`) <= new Date();
                   const epProgress = getProgress(tmdbId, "tv", selectedSeason, ep.episode_number);
                   const activeProgress =
                     epProgress && epProgress.position > 10 && epProgress.duration > 0
@@ -606,38 +594,48 @@ export default function DetailsPage() {
                         </div>
                         {ep.overview && <p>{ep.overview}</p>}
                         <div className="episode-actions">
-                          <Link
-                            className="text-link"
-                            to={watchPath("tv", tmdbId, selectedSeason, ep.episode_number)}
-                            state={{ fromDetails: true }}
-                          >
-                            {activeProgress ? "Resume episode" : "Play episode"}
-                          </Link>
-                          <button
-                            type="button"
-                            className="text-link episode-download"
-                            onClick={() =>
-                              void openDownload({
-                                label: episodeBaseName(
-                                  selectedSeason,
-                                  ep.episode_number,
-                                  ep.name,
-                                ),
-                                baseName: episodeBaseName(
-                                  selectedSeason,
-                                  ep.episode_number,
-                                  ep.name,
-                                ),
-                                title: details.title,
-                                season: selectedSeason,
-                                episode: ep.episode_number,
-                              })
-                            }
-                            disabled={downloadBusy || downloadProgress !== null}
-                          >
-                            <DownloadIcon width={14} height={14} />
-                            Download
-                          </button>
+                          {released ? (
+                            <>
+                              <Link
+                                className="text-link"
+                                to={watchPath("tv", tmdbId, selectedSeason, ep.episode_number)}
+                                state={{ fromDetails: true }}
+                              >
+                                {activeProgress ? "Resume episode" : "Play episode"}
+                              </Link>
+                              <button
+                                type="button"
+                                className="text-link episode-download"
+                                onClick={() =>
+                                  void openDownload({
+                                    label: episodeBaseName(
+                                      selectedSeason,
+                                      ep.episode_number,
+                                      ep.name,
+                                    ),
+                                    baseName: episodeBaseName(
+                                      selectedSeason,
+                                      ep.episode_number,
+                                      ep.name,
+                                    ),
+                                    title: details.title,
+                                    season: selectedSeason,
+                                    episode: ep.episode_number,
+                                  })
+                                }
+                                disabled={downloadBusy || downloadProgress !== null}
+                              >
+                                <DownloadIcon width={14} height={14} />
+                                Download
+                              </button>
+                            </>
+                          ) : (
+                            <span className="episode-date">
+                              {ep.air_date
+                                ? `Releases ${ep.air_date}`
+                                : "Not released yet"}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -682,56 +680,6 @@ export default function DetailsPage() {
           <MediaRow title="Similar" items={details.similar} mediaType={mediaType} />
         )}
       </div>
-
-      {downloadChooserOpen && mediaType === "tv" && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setDownloadChooserOpen(false)}
-        >
-          <div
-            className="download-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Download series"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="download-sheet-head">
-              <h3>Download</h3>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setDownloadChooserOpen(false)}
-                aria-label="Close download dialog"
-              >
-                <CloseIcon width={18} height={18} />
-              </button>
-            </div>
-            <p className="download-sheet-title">{details.title}</p>
-            <p className="source-note">
-              Choose whether to download the whole season or pick individual
-              episodes.
-            </p>
-            <div className="download-sheet-actions">
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => void downloadWholeSeason()}
-                disabled={seasonDownloadBusy}
-              >
-                <DownloadIcon width={16} height={16} />
-                Download whole season
-              </button>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={pickEpisodes}
-              >
-                Pick episodes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {trailerOpen && details.trailerKey && (
         <TrailerModal
