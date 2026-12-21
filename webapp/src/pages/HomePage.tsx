@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { MediaItem, WatchProgress } from "../types";
 import { isTmdbConfigured, tmdb } from "../lib/tmdb";
+import { filterForKids } from "../lib/kidsFilter";
 import {
   getContinueWatching,
   removeProgress,
@@ -154,6 +155,12 @@ export default function HomePage() {
     };
   }, []);
 
+  const filteredTrendingMovies = filterForKids(data.trendingMovies);
+  const filteredPopularMovies = filterForKids(data.popularMovies);
+  const filteredTopRatedMovies = filterForKids(data.topRatedMovies);
+  const filteredComingSoon = filterForKids(data.comingSoon);
+  const filteredHero = filterForKids(data.hero);
+
   const removeContinue = (progress: WatchProgress) => {
     removeProgress(progress.key);
     setContinueWatching(getContinueWatching());
@@ -161,7 +168,7 @@ export default function HomePage() {
 
   return (
     <div className="home-page">
-      <HeroBanner items={data.hero} loading={loading} />
+      <HeroBanner items={filteredHero} loading={loading} />
 
       {error && (
         <div className="notice error">
@@ -195,28 +202,28 @@ export default function HomePage() {
 
       <MediaRow
         title="Trending Movies"
-        items={data.trendingMovies}
+        items={filteredTrendingMovies}
         mediaType="movie"
         loading={loading}
         seeMoreTo="/list/trending-movies"
       />
       <MediaRow
         title="Popular Movies"
-        items={data.popularMovies}
+        items={filteredPopularMovies}
         mediaType="movie"
         loading={loading}
         seeMoreTo="/list/popular-movies"
       />
       <MediaRow
         title="Top Rated Movies"
-        items={data.topRatedMovies}
+        items={filteredTopRatedMovies}
         mediaType="movie"
         loading={loading}
         seeMoreTo="/list/top-rated-movies"
       />
       <MediaRow
         title="Coming Soon"
-        items={data.comingSoon}
+        items={filteredComingSoon}
         loading={loading}
         seeMoreTo="/list/coming-soon"
       />

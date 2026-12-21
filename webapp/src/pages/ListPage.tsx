@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { MediaType } from "../types";
 import { isTmdbConfigured } from "../lib/tmdb";
 import { MEDIA_LISTS } from "../lib/lists";
+import { filterForKids } from "../lib/kidsFilter";
 import { usePagedList } from "../lib/usePagedList";
 import MediaCard from "../components/MediaCard";
 import { ArrowLeftIcon } from "../components/AppIcon";
@@ -62,6 +63,7 @@ function ListContent({
     usePagedList(`list:${listId}`, isTmdbConfigured() ? fetchPage : () => Promise.resolve([]), mediaType);
 
   const isComingSoon = listId === "coming-soon";
+  const kidFilteredItems = filterForKids(items);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   const itemReleaseYear = (item: import("../types").MediaItem): number | null => {
@@ -73,7 +75,7 @@ function ListContent({
   const currentYear = new Date().getFullYear();
   const availableYears = Array.from(
     new Set(
-      items
+      kidFilteredItems
         .map((item) => itemReleaseYear(item))
         .filter((year): year is number => year !== null),
     ),
@@ -82,8 +84,8 @@ function ListContent({
     new Set([currentYear, currentYear + 1, ...availableYears]),
   ).sort((a, b) => a - b);
   const visibleItems = isComingSoon
-    ? items.filter((item) => itemReleaseYear(item) === selectedYear)
-    : items;
+    ? kidFilteredItems.filter((item) => itemReleaseYear(item) === selectedYear)
+    : kidFilteredItems;
 
   return (
     <div className="list-page">

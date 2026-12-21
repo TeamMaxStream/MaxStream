@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { MediaItem } from "../types";
 import { isTmdbConfigured, tmdb } from "../lib/tmdb";
+import { filterForKids } from "../lib/kidsFilter";
 import MediaCard from "../components/MediaCard";
 import { SearchIcon } from "../components/AppIcon";
 
@@ -72,10 +73,11 @@ export default function SearchPage() {
     };
   }, [query]);
 
+  const kidFilteredResults = filterForKids(results);
   const filtered =
     filter === "all"
-      ? results
-      : results.filter((item) => item.media_type === filter);
+      ? kidFilteredResults
+      : kidFilteredResults.filter((item) => item.media_type === filter);
 
   return (
     <div className="search-page">

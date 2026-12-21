@@ -34,6 +34,7 @@ export interface SyncProfile {
   id: string;
   name: string;
   createdAt: string;
+  isKids: boolean;
 }
 
 export interface SyncUser {
@@ -385,6 +386,7 @@ async function ensureProfile(
       id: String(value?.id || key),
       name: String(value?.name || "Profile"),
       createdAt: String(value?.createdAt || ""),
+      isKids: Boolean(value?.isKids),
     }))
     .filter((profile) => profile.id.length > 0);
   profiles.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -401,7 +403,9 @@ async function ensureProfile(
       isKids: false,
       createdAt: new Date().toISOString(),
     });
-    profiles = [{ id, name, createdAt: new Date().toISOString() }];
+    profiles = [
+      { id, name, createdAt: new Date().toISOString(), isKids: false },
+    ];
   }
 
   const saved = localStorage.getItem(profileCacheKey(user.uid));

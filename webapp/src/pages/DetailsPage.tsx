@@ -20,6 +20,7 @@ import {
 } from "../lib/storage";
 import { watchPath } from "../lib/navigation";
 import { applyPageMeta } from "../lib/meta";
+import { filterForKids } from "../lib/kidsFilter";
 import { MAXSTREAM_API_SERVER, extractStream } from "../lib/worker";
 import {
   sanitizeFilename,
@@ -701,12 +702,12 @@ export default function DetailsPage() {
         {details.recommendations.length > 0 && (
           <MediaRow
             title="More Like This"
-            items={details.recommendations}
+            items={filterForKids(details.recommendations)}
             mediaType={mediaType}
           />
         )}
         {details.similar.length > 0 && (
-          <MediaRow title="Similar" items={details.similar} mediaType={mediaType} />
+          <MediaRow title="Similar" items={filterForKids(details.similar)} mediaType={mediaType} />
         )}
       </div>
 
