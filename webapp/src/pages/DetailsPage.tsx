@@ -60,6 +60,8 @@ export default function DetailsPage() {
   const [episodesLoading, setEpisodesLoading] = useState(false);
   const [downloadNote, setDownloadNote] = useState("");
   const [downloadPick, setDownloadPick] = useState<DownloadPick | null>(null);
+  const [downloadChooserOpen, setDownloadChooserOpen] = useState(false);
+  const [seasonDownloadBusy, setSeasonDownloadBusy] = useState(false);
   const [downloadResult, setDownloadResult] = useState<StreamResult | null>(null);
   const [downloadQuality, setDownloadQuality] = useState(0);
   const [downloadBusy, setDownloadBusy] = useState(false);
@@ -275,6 +277,73 @@ export default function DetailsPage() {
     }
   };
 
+  const pickEpisodes = () => {
+    setDownloadChooserOpen(false);
+    setDownloadNote("Choose an episode below and tap Download.");
+    const section = document.querySelector(".episodes-section");
+    if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const downloadWholeSeason = async () => {
+    if (seasonDownloadBusy || downloadBusy || downloadProgress !== null) return;
+    setDownloadChooserOpen(false);
+    if (episodes.length === 0) {
+      setDownloadNote("No episodes found for this season.");
+      return;
+    }
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    setSeasonDownloadBusy(true);
+    let done = 0;
+    let failed = 0;
+    for (const ep of episodes) {
+      if (controller.signal.aborted) break;
+      const base = episodeBaseName(selectedSeason, ep.episode_number, ep.name);
+      setDownloadNote(`Finding stream for ${base}…`);
+      try {
+        const result = await extractStream({
+          tmdbId,
+          mediaType: "tv",
+          season: selectedSeason,
+          episode: ep.episode_number,
+          server: MAXSTREAM_API_SERVER,
+          title: details?.title || "",
+          signal: controller.signal,
+        });
+        if (!result.url && (!result.qualities || result.qualities.length === 0)) {
+          throw new Error("No downloadable stream was found.");
+        }
+        const quality = result.qualities?.[0];
+        const source = quality?.url || result.url;
+        if (!source) throw new Error("No stream to download.");
+        const isHls =
+          result.type === "hls" || source.toLowerCase().includes(".m3u8");
+        setDownloadNote(`Downloading ${base}…`);
+        await startDownload({
+          url: source,
+          isHls,
+          filename: base,
+          subtitles: result.subtitles,
+          signal: controller.signal,
+        });
+        done += 1;
+      } catch (error) {
+        const err = error as Error;
+        if (err?.name === "AbortError") break;
+        failed += 1;
+        setDownloadNote(`Failed ${base}: ${err?.message || "Download failed."}`);
+      }
+    }
+    downloadAbortRef.current = null;
+    setSeasonDownloadBusy(false);
+    setDownloadNote(
+      controller.signal.aborted
+        ? `Season download cancelled after ${done} episode${done === 1 ? "" : "s"}.`
+        : `Season download finished: ${done} downloaded${failed ? `, ${failed} failed` : ""}.`,
+    );
+  };
+
   const confirmDownload = async () => {
     if (!downloadPick || !downloadResult || downloadBusy) return;
     const quality = downloadResult.qualities?.[downloadQuality];
@@ -427,13 +496,25 @@ export default function DetailsPage() {
               <button
                 type="button"
                 className="button secondary"
-                onClick={() => void openDownload(heroDownloadPick)}
-                disabled={downloadBusy || downloadProgress !== null}
+                onClick={() => {
+                  if (mediaType === "tv") {
+                    setDownloadChooserOpen(true);
+                  } else {
+                    void openDownload(heroDownloadPick);
+                  }
+                }}
+                disabled={
+                  downloadBusy ||
+                  downloadProgress !== null ||
+                  seasonDownloadBusy
+                }
               >
                 <DownloadIcon width={18} height={18} />
-                {downloadProgress !== null
-                  ? `Downloading ${Math.round(downloadProgress * 100)}%`
-                  : "Download"}
+                {seasonDownloadBusy
+                  ? "Downloading season…"
+                  : downloadProgress !== null
+                    ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                    : "Download"}
               </button>
             </div>
             {downloadNote && <p className="source-note">{downloadNote}</p>}
@@ -458,6 +539,15 @@ export default function DetailsPage() {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() => void downloadWholeSeason()}
+                disabled={seasonDownloadBusy || downloadBusy || downloadProgress !== null}
+              >
+                <DownloadIcon width={14} height={14} />
+                {seasonDownloadBusy ? "Downloading…" : "Download season"}
+              </button>
             </div>
             {episodesLoading ? (
               <div className="episode-list">
@@ -592,6 +682,56 @@ export default function DetailsPage() {
           <MediaRow title="Similar" items={details.similar} mediaType={mediaType} />
         )}
       </div>
+
+      {downloadChooserOpen && mediaType === "tv" && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setDownloadChooserOpen(false)}
+        >
+          <div
+            className="download-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Download series"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="download-sheet-head">
+              <h3>Download</h3>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setDownloadChooserOpen(false)}
+                aria-label="Close download dialog"
+              >
+                <CloseIcon width={18} height={18} />
+              </button>
+            </div>
+            <p className="download-sheet-title">{details.title}</p>
+            <p className="source-note">
+              Choose whether to download the whole season or pick individual
+              episodes.
+            </p>
+            <div className="download-sheet-actions">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void downloadWholeSeason()}
+                disabled={seasonDownloadBusy}
+              >
+                <DownloadIcon width={16} height={16} />
+                Download whole season
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={pickEpisodes}
+              >
+                Pick episodes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {trailerOpen && details.trailerKey && (
         <TrailerModal
