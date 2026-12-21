@@ -1993,6 +1993,12 @@ img {
   width: 88px;
   height: 88px;
   object-fit: contain;
+  animation: splash-3d 3.6s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+
+.splash-card {
+  perspective: 900px;
 }
 
 .splash-title {
@@ -2014,6 +2020,24 @@ img {
 @keyframes splash-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes splash-3d {
+  0% {
+    transform: rotateY(0deg) rotateX(0deg) translateZ(0px);
+  }
+  25% {
+    transform: rotateY(18deg) rotateX(8deg) translateZ(18px);
+  }
+  50% {
+    transform: rotateY(0deg) rotateX(0deg) translateZ(0px);
+  }
+  75% {
+    transform: rotateY(-18deg) rotateX(-8deg) translateZ(18px);
+  }
+  100% {
+    transform: rotateY(0deg) rotateX(0deg) translateZ(0px);
   }
 }
 
