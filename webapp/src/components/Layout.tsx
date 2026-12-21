@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import AccountModal from "./AccountModal";
+import SplashScreen from "./SplashScreen";
 import { useSyncState } from "../lib/useSyncState";
 import {
   AccountIcon,
@@ -37,6 +38,7 @@ export default function Layout() {
   if (isPlayer) {
     return (
       <div className="player-route">
+        <SplashScreen />
         <Outlet />
       </div>
     );
@@ -48,6 +50,7 @@ export default function Layout() {
 
   return (
     <div className="app-shell">
+      <SplashScreen />
       <header className="topbar">
         <Link className="brand" to="/" aria-label="MaxStream home">
           <img src="/maxstream-logo.png" alt="" />
