@@ -139,6 +139,13 @@ class _MaxStreamAboutScreenState extends State<MaxStreamAboutScreen> {
                   ),
                   const SizedBox(height: 12),
                   _buildActionCard(
+                    icon: Icons.play_circle_outline,
+                    title: 'Watch Online',
+                    subtitle: 'https://watch.maxstream.top',
+                    onTap: () => _launchUrl('https://watch.maxstream.top/'),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildActionCard(
                     icon: Icons.code,
                     title: 'GitHub Repository',
                     subtitle: 'https://github.com/TeamMaxStream/MaxStream',

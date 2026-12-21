@@ -66,11 +66,13 @@ private val MENU_ITEMS = listOf(
     MoreMenuItem("Updates"),
     MoreMenuItem("Help & Support"),
     MoreMenuItem("About MaxStream"),
+    MoreMenuItem("Watch Online"),
     MoreMenuItem("Join Community"),
     MoreMenuItem("Sign Out", isDestructive = true),
 )
 
 private const val COMMUNITY_URL = "https://t.me/maxstream254"
+private const val WATCH_ONLINE_URL = "https://watch.maxstream.top/"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MoreScreen (Tab 6)
@@ -156,14 +158,20 @@ fun MoreScreen(
         runCatching { context.startActivity(intent) }
     }
 
+    fun launchWatchOnline() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(WATCH_ONLINE_URL))
+        runCatching { context.startActivity(intent) }
+    }
+
     fun handleSelect(index: Int) {
         when (index) {
             0 -> showSubtitleSettings = true
             1 -> showUpdatesScreen = true
             2 -> showHelpDialog = true
             3 -> showAboutDialog = true
-            4 -> launchCommunity()
-            5 -> showSignOutConfirm = true
+            4 -> launchWatchOnline()
+            5 -> launchCommunity()
+            6 -> showSignOutConfirm = true
         }
     }
 
