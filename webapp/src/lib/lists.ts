@@ -47,11 +47,15 @@ export const MEDIA_LISTS: Record<string, ListDef> = {
     title: "Coming Soon",
     subtitle: "Movies and series that release soon.",
     fetchPage: async (page) => {
-      if (page > 1) return [];
-      const pages = [1, 2, 3];
+      const pageSize = 3;
+      const startPage = (page - 1) * pageSize + 1;
+      const pages = Array.from(
+        { length: pageSize },
+        (_, index) => startPage + index,
+      );
       const [moviePages, seriesPages] = await Promise.all([
-        Promise.all(pages.map((p) => tmdb.upcomingMovies(p))),
-        Promise.all(pages.map((p) => tmdb.upcomingSeries(p))),
+        Promise.all(pages.map((pageNumber) => tmdb.upcomingMovies(pageNumber))),
+        Promise.all(pages.map((pageNumber) => tmdb.upcomingSeries(pageNumber))),
       ]);
       const movies = moviePages.flat();
       const series = seriesPages.flat();
