@@ -124,7 +124,16 @@ export async function pickSaveFolder(): Promise<string | null> {
     return null;
   }
   try {
-    const handle = await (window as any).showDirectoryPicker();
+    const handle = await (window as any).showDirectoryPicker({
+      mode: "readwrite",
+    });
+    // Make sure write permission is actually granted for this handle.
+    if (typeof handle?.requestPermission === "function") {
+      const permission = await handle.requestPermission({ mode: "readwrite" });
+      if (permission !== "granted") {
+        return null;
+      }
+    }
     saveFolderHandle = handle;
     return handle?.name ?? null;
   } catch {
@@ -357,13 +366,24 @@ async function downloadSubtitlesNatively(
 async function saveBlob(blob: Blob, filename: string) {
   if (saveFolderHandle) {
     try {
-      const fileHandle = await saveFolderHandle.getFileHandle(filename, { create: true });
+      if (typeof saveFolderHandle.requestPermission === "function") {
+        const permission = await saveFolderHandle.requestPermission({
+          mode: "readwrite",
+        });
+        if (permission !== "granted") {
+          throw new Error("Write permission was not granted.");
+        }
+      }
+      const fileHandle = await saveFolderHandle.getFileHandle(filename, {
+        create: true,
+      });
       const writable = await fileHandle.createWritable();
       await writable.write(blob);
       await writable.close();
       return;
-    } catch {
+    } catch (error) {
       // Fall back to the browser download manager.
+      console.warn("Save folder write failed, falling back to Downloads.", error);
     }
   }
   const url = URL.createObjectURL(blob);
