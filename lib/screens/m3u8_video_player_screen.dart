@@ -468,7 +468,9 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
               .toList();
           // If preflight rejects everything, still try the original list so a
           // false negative cannot block playback completely.
-          final tryList = validCandidates.isNotEmpty ? validCandidates : candidates;
+          final tryList = validCandidates.isNotEmpty
+              ? validCandidates
+              : candidates;
           for (final server in tryList) {
             _showStatus('Trying ${_sourceLabel(server)}...');
             initialized = await _tryPlayServer(
@@ -1053,7 +1055,10 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
     }
   }
 
-  Future<void> _discoverAvailableServers(int generation, {bool fast = false}) async {
+  Future<void> _discoverAvailableServers(
+    int generation, {
+    bool fast = false,
+  }) async {
     final streams = await DirectM3u8Service.fetchAvailableStreams(
       title: _resolverTitle,
       tmdbId: widget.tmdbId,
