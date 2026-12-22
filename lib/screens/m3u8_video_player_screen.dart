@@ -924,7 +924,11 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
       // looking at "Loading a working stream from X...", and flipping it to
       // "Server failed" for each dead candidate in turn made the fallback read
       // as a string of errors instead of progress. The failure is still logged.
-      if (!_recoveringPlayback) _showStatus('Server failed: $e');
+      if (!_recoveringPlayback) {
+        // Hide the raw PlatformException text (e.g. "VideoError ... Source
+        // error") from the user; recovery handles the switch to the next server.
+        _showStatus('Server failed. Switching to next server...');
+      }
       return false;
     }
   }
