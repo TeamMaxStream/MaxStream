@@ -514,6 +514,7 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
   }
 
   void _signOut() async {
+    final screenContext = context;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -536,14 +537,15 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
                 await AuthService.signOut();
                 if (mounted) {
                   Navigator.pushAndRemoveUntil(
-                    context,
+                    screenContext,
                     MaterialPageRoute(builder: (_) => const SignInScreen()),
                     (route) => false,
                   );
                 }
               } catch (e) {
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  final messenger = ScaffoldMessenger.maybeOf(screenContext);
+                  messenger?.showSnackBar(
                     SnackBar(
                       content: Text('Error signing out: $e'),
                       backgroundColor: Colors.red,
