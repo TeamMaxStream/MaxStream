@@ -15,6 +15,12 @@ migrate_working_dir/
 # Generated platform plugin registrants (recreated by flutter pub get)
 linux/flutter/ephemeral/
 macos/Flutter/ephemeral/
+ios/Flutter/ephemeral/
+windows/flutter/ephemeral/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+ios/Runner/GeneratedPluginRegistrant.h
+ios/Runner/GeneratedPluginRegistrant.m
 linux/flutter/generated_plugin_registrant.cc
 linux/flutter/generated_plugin_registrant.h
 linux/flutter/generated_plugins.cmake

@@ -439,7 +439,9 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
         if (!initialized) {
           _showStatus('Trying next server...');
           discoveredServers = true;
-          await _discoverAvailableServers(discoveryGeneration);
+          // Use fast discovery here so the fallback list comes back in
+          // seconds instead of waiting for the full 75-second extraction.
+          await _discoverAvailableServers(discoveryGeneration, fast: true);
           final candidates = _availableServers
               .where(
                 (s) =>
@@ -447,7 +449,27 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
                     s['url']?.toString() != url,
               )
               .toList();
-          for (final server in candidates) {
+          // Preflight every candidate in parallel. A dead VidLink URL then
+          // fails in seconds instead of blocking initialize() for 30s.
+          final preflightResults = await Future.wait(
+            candidates.map((server) async {
+              final candidateUrl = server['url']?.toString() ?? '';
+              final ok = await DirectM3u8Service.validateStream(
+                candidateUrl,
+                headers: _parseStreamHeaders(server),
+                timeout: const Duration(seconds: 8),
+              );
+              return (server: server, ok: ok);
+            }),
+          );
+          final validCandidates = preflightResults
+              .where((result) => result.ok)
+              .map((result) => result.server)
+              .toList();
+          // If preflight rejects everything, still try the original list so a
+          // false negative cannot block playback completely.
+          final tryList = validCandidates.isNotEmpty ? validCandidates : candidates;
+          for (final server in tryList) {
             _showStatus('Trying ${_sourceLabel(server)}...');
             initialized = await _tryPlayServer(
               server,
@@ -1031,13 +1053,14 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
     }
   }
 
-  Future<void> _discoverAvailableServers(int generation) async {
+  Future<void> _discoverAvailableServers(int generation, {bool fast = false}) async {
     final streams = await DirectM3u8Service.fetchAvailableStreams(
       title: _resolverTitle,
       tmdbId: widget.tmdbId,
       isMovie: widget.isMovie,
       season: _currentSeason,
       episode: _currentEpisode,
+      fast: fast,
     );
     if (!mounted || generation != _serverDiscoveryGeneration) return;
     // Replace stale entries with freshly extracted URLs: stream URLs (esp.
