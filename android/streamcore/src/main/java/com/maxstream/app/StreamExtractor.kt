@@ -370,6 +370,7 @@ class StreamExtractor(private val context: Context) {
             StreamtapeExtractor(),
             TwoEmbedExtractor(),
             VidemExtractor(),
+            ChillxExtractor(),
             FilemoonExtractor(),
             StreamWishExtractor(),
             DoodLaExtractor(),
@@ -3950,6 +3951,106 @@ class StreamExtractor(private val context: Context) {
             return runCatching<Any> { JSONObject(result) }
                 .recoverCatching { JSONArray(result) }
                 .getOrElse { result }
+        }
+    }
+
+    private inner class ChillxExtractor : HostExtractor {
+        override val name = "Chillx"
+        override fun supports(server: StreamServer): Boolean {
+            val domain = host(server.url)
+            return domain.contains("chillx")
+        }
+        override suspend fun extract(server: StreamServer): ExtractionResult =
+            withContext(Dispatchers.IO) {
+                requireSafeOutboundUrl(server.url)
+                val request = Request.Builder()
+                    .url(server.url)
+                    .header("User-Agent", userAgent)
+                    .header("Referer", "https://chillx.top")
+                    .build()
+                val response = client.newCall(request).execute()
+                if (!response.isSuccessful) throw IllegalStateException("Chillx HTTP ${response.code}")
+                val html = response.body?.string() ?: throw IllegalStateException("Chillx empty body")
+                val contentMatch = Regex("""\s*=\s*'([^']+)""").find(html)
+                    ?: throw IllegalStateException("Chillx content not found")
+                val content = contentMatch.groupValues[1]
+                val keyRequest = Request.Builder()
+                    .url("https://raw.githubusercontent.com/Rowdy-Avocado/multi-keys/keys/index.html")
+                    .header("User-Agent", userAgent)
+                    .build()
+                val keyResponse = client.newCall(keyRequest).execute()
+                val keyJson = keyResponse.body?.string() ?: throw IllegalStateException("Chillx key fetch failed")
+                val keyMatch = Regex(""""chillx"\s*:\s*\[\s*"([^"]+)""").find(keyJson)
+                    ?: throw IllegalStateException("Chillx key not found")
+                val key = keyMatch.groupValues[1].toByteArray(Charsets.UTF_8)
+                val decrypted = chillxAesDecrypt(content, key)
+                    ?: throw IllegalStateException("Chillx decryption failed")
+                val fileMatch = Regex(""""?file"?\s*:\s*"([^"]+)""").find(decrypted)
+                    ?: throw IllegalStateException("Chillx file not found")
+                val fileUrl = fileMatch.groupValues[1]
+                val subs = mutableListOf<SubtitleOption>()
+                val subRegex = Regex("""\{"file":"([^"]+)","label":"([^"]+)","kind":"captions"""")
+                for (m in subRegex.findAll(decrypted)) {
+                    subs.add(SubtitleOption(m.groupValues[2], m.groupValues[1], source = name))
+                }
+                ExtractionResult.Final(
+                    StreamResult(
+                        url = fileUrl,
+                        source = name,
+                        type = if (fileUrl.contains(".m3u8")) "hls" else "direct",
+                        headers = mapOf("Referer" to "https://chillx.top"),
+                        subtitles = subs,
+                    ),
+                )
+            }
+
+        private fun chillxAesDecrypt(data: String, pass: ByteArray): String? {
+            val ctMatch = Regex(""""ct"\s*:\s*"([^"]+)""").find(data) ?: return null
+            val ivMatch = Regex(""""iv"\s*:\s*"([^"]+)""").find(data) ?: return null
+            val sMatch = Regex(""""s"\s*:\s*"([^"]+)""").find(data) ?: return null
+            val ct = android.util.Base64.decode(ctMatch.groupValues[1], android.util.Base64.DEFAULT)
+            val ivHex = ivMatch.groupValues[1]
+            val salt = sMatch.groupValues[1].hexToByteArray()
+            val (keyBytes, ivBytes) = generateKeyAndIv(pass, salt, ivLength = ivHex.length / 2) ?: return null
+            return try {
+                val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+                cipher.init(
+                    javax.crypto.Cipher.DECRYPT_MODE,
+                    javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+                    javax.crypto.spec.IvParameterSpec(ivBytes),
+                )
+                String(cipher.doFinal(ct))
+            } catch (e: Exception) { null }
+        }
+
+        private fun generateKeyAndIv(
+            password: ByteArray,
+            salt: ByteArray,
+            keyLength: Int = 32,
+            ivLength: Int,
+        ): Pair<ByteArray, ByteArray>? {
+            val md = java.security.MessageDigest.getInstance("MD5")
+            val digestLength = md.digestLength
+            val targetKeySize = keyLength + ivLength
+            val requiredLength = (targetKeySize + digestLength - 1) / digestLength * digestLength
+            val generatedData = ByteArray(requiredLength)
+            var generatedLength = 0
+            return try {
+                md.reset()
+                while (generatedLength < targetKeySize) {
+                    if (generatedLength > 0) md.update(generatedData, generatedLength - digestLength, digestLength)
+                    md.update(password)
+                    md.update(salt, 0, salt.size)
+                    md.digest(generatedData, generatedLength, digestLength)
+                    generatedLength += digestLength
+                }
+                generatedData.copyOfRange(0, keyLength) to generatedData.copyOfRange(keyLength, targetKeySize)
+            } catch (e: Exception) { null }
+        }
+
+        private fun String.hexToByteArray(): ByteArray {
+            check(length % 2 == 0) { "Must have an even length" }
+            return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         }
     }
 
