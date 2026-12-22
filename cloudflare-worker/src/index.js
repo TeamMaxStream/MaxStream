@@ -17,7 +17,7 @@ const NETMIRROR_BASES = ["https://net79.cc", "https://net78.cc", "https://netmir
 const NETMIRROR_BASE = NETMIRROR_BASES[0];
 const NIMBUS_API = "https://h5-api.aoneroom.com";
 const NIMBUS_SITE = "https://moviebox01.com";
-const MEDIA_RELAY = "https://watch.maxstream.top/api/media";
+const MEDIA_RELAY_DEFAULT = "https://media.watch.maxstream.top/api/media";
 const MD5_SHIFTS = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
@@ -89,6 +89,7 @@ function md5Hex(input) {
 
 export default {
   async fetch(request, env) {
+    this.mediaRelay = (env && env.MEDIA_RELAY) || MEDIA_RELAY_DEFAULT;
     const corsHeaders = {
       "Access-Control-Allow-Origin": env.CORS_ORIGIN || "*",
       "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -196,7 +197,7 @@ export default {
     // Try all servers in order. Each provider is bounded by a timeout so one
     // slow or hanging host (e.g. NetMirror from Cloudflare) cannot stall the
     // whole chain.
-    for (const id of ["netmirror", "nimbus", "vixsrc", "vidlink", "goodstream", "2embed"]) {
+    for (const id of ["netmirror", "nimbus", "vixsrc", "goodstream", "2embed"]) {
       try {
         const result = await Promise.race([
           extractors[id](),
@@ -437,7 +438,7 @@ export default {
       kind === "segment" &&
       (hostname === "hakunaymatata.com" || hostname.endsWith(".hakunaymatata.com"))
     ) {
-      return `${MEDIA_RELAY}?url=${encodeURIComponent(upstreamUrl)}`;
+      return `${this.mediaRelay || MEDIA_RELAY_DEFAULT}?url=${encodeURIComponent(upstreamUrl)}`;
     }
     const payload = {
       v: 1,

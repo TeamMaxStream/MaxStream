@@ -37,11 +37,6 @@ export const SERVERS: ServerOption[] = [
     label: "VixSrc",
     description: "HLS stream",
   },
-  {
-    id: "vidlink",
-    label: "VidLink",
-    description: "Multiple qualities",
-  },
 ];
 
 export function serverLabel(id: string): string {
@@ -96,13 +91,21 @@ export interface ResolveRequest {
  * so relay any hakunaymatata.com URL through our same-origin Vercel media
  * proxy, which attaches the required headers. Other hosts are left as-is.
  */
+const MEDIA_PROXY_BASE =
+  (import.meta.env.VITE_MEDIA_PROXY_URL as string | undefined)?.replace(/\/$/, "") ||
+  "https://media.watch.maxstream.top/api/media";
+
+const NIMBUS_URL =
+  (import.meta.env.VITE_NIMBUS_URL as string | undefined)?.replace(/\/$/, "") ||
+  "https://media.watch.maxstream.top/api/nimbus";
+
 function relayUrl(url: string): string {
   if (!url) return url;
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
     if (host === "hakunaymatata.com" || host.endsWith(".hakunaymatata.com")) {
-      return `/api/media?url=${encodeURIComponent(url)}`;
+      return `${MEDIA_PROXY_BASE}?url=${encodeURIComponent(url)}`;
     }
   } catch {
     // Not a parseable URL; leave untouched.
@@ -125,10 +128,16 @@ export async function extractStream({
     season: String(season),
     episode: String(episode),
   });
-  if (server && server !== MAXSTREAM_API_SERVER) params.set("server", server);
+  if (server && server !== MAXSTREAM_API_SERVER && server !== "nimbus")
+    params.set("server", server);
   if (title.trim()) params.set("title", title.trim());
 
-  const response = await fetch(`${EXTRACTOR_BASE}/v1/stream?${params}`, {
+  const endpoint =
+    server === "nimbus"
+      ? `${NIMBUS_URL}?${params}`
+      : `${EXTRACTOR_BASE}/v1/stream?${params}`;
+
+  const response = await fetch(endpoint, {
     headers: { Accept: "application/json" },
     signal,
   });

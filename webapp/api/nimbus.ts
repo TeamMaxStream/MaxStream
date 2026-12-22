@@ -150,11 +150,22 @@ function pickDefaultQuality<T extends { codec?: string; height?: number }>(
   );
 }
 
-function relayUrl(origin: string, upstreamUrl: string) {
-  return `${origin}/api/media?url=${encodeURIComponent(upstreamUrl)}`;
+function mediaProxyBase(origin: string, env?: any): string {
+  const configured = (
+    (typeof process !== "undefined" && process.env?.MEDIA_PROXY_URL) ||
+    env?.MEDIA_PROXY_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/$/, "");
+  return configured || "https://media.watch.maxstream.top/api/media";
 }
 
-export default async function handler(request: Request): Promise<Response> {
+function relayUrl(origin: string, upstreamUrl: string, env?: any) {
+  return `${mediaProxyBase(origin, env)}?url=${encodeURIComponent(upstreamUrl)}`;
+}
+
+export default async function handler(request: Request, env?: any): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
@@ -331,7 +342,7 @@ export default async function handler(request: Request): Promise<Response> {
         if (!url) continue;
         subtitles.push({
           language: entry.lanName || entry.lan || "Subtitle",
-          url: relayUrl(origin, url),
+          url: relayUrl(origin, url, env),
         });
       }
     } catch {
@@ -341,14 +352,14 @@ export default async function handler(request: Request): Promise<Response> {
     const chosen = pickDefaultQuality(qualities) || qualities[0];
     return new Response(
       JSON.stringify({
-        url: relayUrl(origin, chosen.url),
+        url: relayUrl(origin, chosen.url, env),
         source: "Nimbus",
         type: mediaKind(chosen.url),
         qualities: qualities.map((quality) => ({
           label: quality.label,
           height: quality.height,
           codec: quality.codec,
-          url: relayUrl(origin, quality.url),
+          url: relayUrl(origin, quality.url, env),
         })),
         subtitles,
       }),

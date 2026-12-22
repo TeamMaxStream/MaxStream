@@ -14,7 +14,9 @@
 
 import type { StreamSubtitle } from "../types";
 
-const PROXY_PATH = "/api/media";
+const PROXY_BASE =
+  (import.meta.env.VITE_MEDIA_PROXY_URL as string | undefined)?.replace(/\/$/, "") ||
+  "https://media.watch.maxstream.top/api/media";
 const ALLOWED_HOSTS = new Set([
   "hakunaymatata.com",
   "net79.cc",
@@ -210,7 +212,7 @@ function buildProxyDownloadUrl(rawUrl: string, filename: string): string | null 
   } catch {
     return null;
   }
-  if (parsed.origin === window.location.origin && parsed.pathname === PROXY_PATH) {
+  if (parsed.origin === window.location.origin && parsed.pathname === "/api/media") {
     const target = parsed.searchParams.get("url");
     if (!target) return null;
     try {
@@ -221,13 +223,13 @@ function buildProxyDownloadUrl(rawUrl: string, filename: string): string | null 
     const params = new URLSearchParams();
     params.set("url", target);
     params.set("name", filename);
-    return `${PROXY_PATH}?${params.toString()}`;
+    return `${PROXY_BASE}?${params.toString()}`;
   }
   if (parsed.protocol === "https:" && canProxy(parsed)) {
     const params = new URLSearchParams();
     params.set("url", parsed.href);
     params.set("name", filename);
-    return `${PROXY_PATH}?${params.toString()}`;
+    return `${PROXY_BASE}?${params.toString()}`;
   }
   return null;
 }
