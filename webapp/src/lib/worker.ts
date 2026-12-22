@@ -42,11 +42,6 @@ export const SERVERS: ServerOption[] = [
     label: "VidLink",
     description: "Multiple qualities",
   },
-  {
-    id: "videasy",
-    label: "Videasy",
-    description: "HLS stream",
-  },
 ];
 
 export function serverLabel(id: string): string {
