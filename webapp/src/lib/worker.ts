@@ -93,11 +93,11 @@ export interface ResolveRequest {
  */
 const MEDIA_PROXY_BASE =
   (import.meta.env.VITE_MEDIA_PROXY_URL as string | undefined)?.replace(/\/$/, "") ||
-  "https://media.watch.maxstream.top/api/media";
+  "https://media-proxy-vercel.vercel.app/api/media";
 
 const NIMBUS_URL =
   (import.meta.env.VITE_NIMBUS_URL as string | undefined)?.replace(/\/$/, "") ||
-  "https://media.watch.maxstream.top/api/nimbus";
+  "https://media-proxy-vercel.vercel.app/api/nimbus";
 
 function relayUrl(url: string): string {
   if (!url) return url;

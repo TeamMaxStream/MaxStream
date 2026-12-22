@@ -16,7 +16,7 @@ import type { StreamSubtitle } from "../types";
 
 const PROXY_BASE =
   (import.meta.env.VITE_MEDIA_PROXY_URL as string | undefined)?.replace(/\/$/, "") ||
-  "https://media.watch.maxstream.top/api/media";
+  "https://media-proxy-vercel.vercel.app/api/media";
 const ALLOWED_HOSTS = new Set([
   "hakunaymatata.com",
   "net79.cc",

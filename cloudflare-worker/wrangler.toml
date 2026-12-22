@@ -8,4 +8,4 @@ compatibility_date = "2024-01-01"
 
 [vars]
 CORS_ORIGIN = "*"
-MEDIA_RELAY = "https://media.watch.maxstream.top/api/media"
+MEDIA_RELAY = "https://media-proxy-vercel.vercel.app/api/media"

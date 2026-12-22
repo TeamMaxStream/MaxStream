@@ -152,13 +152,13 @@ function pickDefaultQuality<T extends { codec?: string; height?: number }>(
 
 function mediaProxyBase(origin: string, env?: any): string {
   const configured = (
-    (typeof process !== "undefined" && process.env?.MEDIA_PROXY_URL) ||
+    (globalThis as any).process?.env?.MEDIA_PROXY_URL ||
     env?.MEDIA_PROXY_URL ||
     ""
   )
     .trim()
     .replace(/\/$/, "");
-  return configured || "https://media.watch.maxstream.top/api/media";
+  return configured || "https://media-proxy-vercel.vercel.app/api/media";
 }
 
 function relayUrl(origin: string, upstreamUrl: string, env?: any) {

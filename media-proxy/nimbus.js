@@ -144,7 +144,7 @@ function mediaProxyBase(origin, env) {
         "")
         .trim()
         .replace(/\/$/, "");
-    return configured || "https://media.watch.maxstream.top/api/media";
+    return configured || "https://media-proxy-vercel.vercel.app/api/media";
 }
 function relayUrl(origin, upstreamUrl, env) {
     return `${mediaProxyBase(origin, env)}?url=${encodeURIComponent(upstreamUrl)}`;
