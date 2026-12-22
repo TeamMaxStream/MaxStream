@@ -171,7 +171,12 @@ export default {
         return this.jsonError(`Unknown server: ${server}`, 400, corsHeaders);
       }
       try {
-        const result = await extractors[server]();
+        const result = await Promise.race([
+          extractors[server](),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`${server} timed out`)), 12000)
+          ),
+        ]);
         if (result) {
           console.log(`${server} success: ${result.url}`);
           const publicResult = await this.createPublicResult(result, env, workerOrigin);
@@ -188,10 +193,17 @@ export default {
       });
     }
 
-    // Try all servers in order.
+    // Try all servers in order. Each provider is bounded by a timeout so one
+    // slow or hanging host (e.g. NetMirror from Cloudflare) cannot stall the
+    // whole chain.
     for (const id of ["netmirror", "nimbus", "vixsrc", "vidlink", "goodstream", "2embed"]) {
       try {
-        const result = await extractors[id]();
+        const result = await Promise.race([
+          extractors[id](),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`${id} timed out`)), 12000)
+          ),
+        ]);
         if (result) {
           console.log(`${id} success: ${result.url}`);
           const publicResult = await this.createPublicResult(result, env, workerOrigin);
