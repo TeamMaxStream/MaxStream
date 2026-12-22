@@ -174,7 +174,7 @@ export default {
         const result = await Promise.race([
           extractors[server](),
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`${server} timed out`)), 12000)
+            setTimeout(() => reject(new Error(`${server} timed out`)), 45000)
           ),
         ]);
         if (result) {
@@ -201,7 +201,7 @@ export default {
         const result = await Promise.race([
           extractors[id](),
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`${id} timed out`)), 12000)
+            setTimeout(() => reject(new Error(`${id} timed out`)), 45000)
           ),
         ]);
         if (result) {
@@ -658,7 +658,7 @@ export default {
         `${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox01.com`,
         {
           headers: { ...baseHeaders, "X-Client-Token": clientToken },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(20000),
         }
       );
       const userHeader = home.headers.get("x-user") || "";
@@ -918,7 +918,7 @@ export default {
         ?.language || "Default";
     add(variants.defaultSubjectId, defaultLanguage);
     for (const variant of list) add(variant && variant.dubSubjectId, variant && variant.language);
-    return candidates.slice(0, 8);
+    return candidates.slice(0, 2);
   },
 
   // === VidLink Extractor ===
@@ -948,7 +948,7 @@ export default {
       try {
         const response = await fetch(apiUrl, {
           headers,
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(20000),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const text = (await response.text()).trim();
@@ -1333,13 +1333,13 @@ export default {
 
   // === Utility Functions ===
 
-  async getJSONWithRetry(url, headers, attempts = 3) {
+  async getJSONWithRetry(url, headers, attempts = 1) {
     let lastError = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
         const response = await fetch(url, {
           headers,
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(20000),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const text = await response.text();
