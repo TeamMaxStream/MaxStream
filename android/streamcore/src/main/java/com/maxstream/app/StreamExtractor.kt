@@ -789,15 +789,6 @@ class StreamExtractor(private val context: Context) {
             )
 
             servers += StreamServer(
-                "Videasy",
-                if (request.isMovie) {
-                    "https://player.videasy.to/movie/$id"
-                } else {
-                    "https://player.videasy.to/tv/$id/${request.season}/${request.episode}"
-                },
-            )
-
-            servers += StreamServer(
                 "VidFast",
                 if (request.isMovie) {
                     "https://vidfast.io/movie/$id"
@@ -821,15 +812,6 @@ class StreamExtractor(private val context: Context) {
                     "https://vidflix.club/api/movie/$id"
                 } else {
                     "https://vidflix.club/api/tv/$id/${request.season}/${request.episode}"
-                },
-            )
-
-            servers += StreamServer(
-                "VidLove",
-                if (request.isMovie) {
-                    "https://player.vidlove.cc/embed/movie/$id"
-                } else {
-                    "https://player.vidlove.cc/embed/tv/$id/${request.season}/${request.episode}"
                 },
             )
 
