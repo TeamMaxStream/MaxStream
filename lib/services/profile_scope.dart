@@ -138,6 +138,14 @@ class ProfileScope {
       if (_activeProfile == null && resolved != null) {
         _activeProfile = resolved;
         activeProfile.value = resolved;
+        await ProfileService.setActiveProfileId(resolved.id);
+        onProfileChanged?.call();
+      } else if (_activeProfile == null && _profiles.length == 1) {
+        // Cloud pull brought profiles but no active selection was saved yet
+        // (e.g. first sign-in after sign-out). Auto-select the single profile.
+        _activeProfile = _profiles.first;
+        activeProfile.value = _activeProfile;
+        await ProfileService.setActiveProfileId(_activeProfile!.id);
         onProfileChanged?.call();
       } else if (previousId != null && resolved == null) {
         // The local profile vanished from the cloud list (deleted elsewhere).

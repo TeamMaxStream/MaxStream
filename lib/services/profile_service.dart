@@ -73,6 +73,12 @@ class ProfileService {
   static Future<List<Profile>> getProfiles() async {
     final local = await _loadLocal();
     if (local.isNotEmpty) return local;
+    // Local is empty: try to restore from cloud before creating a new
+    // default profile. Otherwise sign-in on a new device (or after sign-out)
+    // would mint a fresh default profile and overwrite the cloud list.
+    await pullFromCloud();
+    final afterCloud = await _loadLocal();
+    if (afterCloud.isNotEmpty) return afterCloud;
     // First run: create default profile
     return _createDefaultProfile();
   }
