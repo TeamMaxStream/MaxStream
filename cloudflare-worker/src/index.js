@@ -116,7 +116,7 @@ export default {
       return this.handleHealth(url, corsHeaders, env);
     }
 
-    if (url.pathname === "/api/extract") {
+    if (url.pathname === "/api/extract" || url.pathname === "/v1/stream") {
       return this.handleExtract(url, corsHeaders, env, url.origin);
     }
 

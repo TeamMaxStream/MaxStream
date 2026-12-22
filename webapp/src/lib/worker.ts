@@ -1,7 +1,7 @@
 import type { MediaType, StreamResult } from "../types";
 
 export const EXTRACTOR_BASE =
-  "https://maxstream-api.maxstream123.workers.dev";
+  "https://maxstream-extractor.maxstream123.workers.dev";
 
 export interface ServerOption {
   id: string;
