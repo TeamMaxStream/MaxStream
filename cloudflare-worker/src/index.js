@@ -935,7 +935,18 @@ export default {
         // Subtitle tracks are tiny HLS playlists that point at one WebVTT file.
         for (const track of subtitleTracks.slice(0, 12)) {
           try {
-            const subText = await this.fetchMoonflixText(track.url, playlistHeaders, 10000);
+            let subText = "";
+            try {
+              subText = await this.fetchMoonflixText(track.url, playlistHeaders, 10000);
+            } catch (error) {
+              // Some hosts block server-side playlist fetches but still serve the
+              // single WebVTT file at the predictable path.
+              const guess = track.url.replace(/\.m3u8(\?|$)/, "/00000.vtt$1");
+              if (guess !== track.url) {
+                subtitles.push({ language: track.label || track.language, url: guess });
+              }
+              continue;
+            }
             const childLine = subText
               .split(/\r?\n/)
               .map((entry) => entry.trim())
