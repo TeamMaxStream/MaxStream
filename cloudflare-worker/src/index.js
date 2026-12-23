@@ -13,8 +13,12 @@ const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 
 const VIDLINK_BASE = "https://vidlink.pro";
 const VIDLINK_API_KEY = "c75136c5668bbfe65a7ecad431a745db68b5f381555b38d8f6c699449cf11fcd";
-const NETMIRROR_BASES = ["https://net79.cc", "https://net78.cc", "https://netmirror.movie"];
+const NETMIRROR_BASES = ["https://netmirror.ltd", "https://netmirror.film", "https://netmirror.movie"];
 const NETMIRROR_BASE = NETMIRROR_BASES[0];
+// Moonflix stream API: the HLS provider used by the new NetMirror sites
+// (netmirror.ltd / netmirror.film) through their player.moonflix.website embed.
+const MOONFLIX_API = "https://moon2377-001-site1.itempurl.com/api/stream";
+const MOONFLIX_REFERER = "https://player.moonflix.website/";
 const NIMBUS_API = "https://h5-api.aoneroom.com";
 const NIMBUS_SITE = "https://moviebox01.com";
 const MEDIA_RELAY_DEFAULT = "https://media-proxy-vercel.vercel.app/api/media";
@@ -159,6 +163,7 @@ export default {
 
     const extractors = {
       netmirror: () => this.extractNetMirror(tmdbId, isMovie, season, episode),
+      moonflix: () => this.extractMoonflix(tmdbId, isMovie, season, episode),
       nimbus: () => this.extractNimbus(title, isMovie, season, episode),
       vixsrc: () => this.extractVixSrc(tmdbId, isMovie, season, episode),
       vidlink: () => this.extractVidLink(tmdbId, isMovie, season, episode),
@@ -232,7 +237,14 @@ export default {
     // signed proxy with Range passthrough (NetMirror and VidLink both serve MP4).
     const kind = type === "hls" ? "playlist" : "segment";
     const url = await this.createMediaUrl(workerOrigin, result.url, kind, profile, env.PROXY_SECRET);
-    const payload = { url, source: result.source, type };
+    const payload = {
+      ok: true,
+      provider: profile,
+      label: result.source,
+      url,
+      source: result.source,
+      type,
+    };
 
     if (Array.isArray(result.qualities) && result.qualities.length > 0) {
       const qualityKind = type === "hls" ? "playlist" : "segment";
@@ -269,8 +281,10 @@ export default {
   },
 
   profileForResult(result) {
+    if (result.profile) return result.profile;
     const source = result.source || "";
     if (source === "NetMirror") return "netmirror";
+    if (source === "Moonflix") return "moonflix";
     if (source === "Nimbus") return "nimbus";
     if (source === "VixSrc") return "vixsrc";
     if (source === "VidLink") return "vidlink";
@@ -296,6 +310,9 @@ export default {
       headers.Origin = "https://vidlink.pro";
     } else if (profile === "netmirror") {
       headers.Referer = `${NETMIRROR_BASE}/`;
+    } else if (profile === "moonflix") {
+      headers.Referer = MOONFLIX_REFERER;
+      headers.Origin = "https://player.moonflix.website";
     } else if (profile === "nimbus") {
       headers.Referer = `${NIMBUS_SITE}/`;
       headers.Origin = NIMBUS_SITE;
@@ -328,8 +345,12 @@ export default {
       if (range) headers.Range = range;
       if (ifRange) headers["If-Range"] = ifRange;
 
+      const fetchUrl =
+        payload.profile === "moonflix"
+          ? this.moonflixProxyUrl(payload.url)
+          : payload.url;
       const { response, effectiveUrl } = await this.fetchWithRedirects(
-        payload.url,
+        fetchUrl,
         { method: request.method === "HEAD" ? "HEAD" : "GET", headers }
       );
       if (!response.ok && response.status !== 206 && response.status !== 416) {
@@ -349,7 +370,7 @@ export default {
         }
         const rewritten = await this.rewritePlaylist(
           text,
-          effectiveUrl,
+          payload.profile === "moonflix" ? payload.url : effectiveUrl,
           payload.profile,
           url.origin,
           env.PROXY_SECRET
@@ -422,7 +443,14 @@ export default {
   },
 
   async proxyChildUrl(child, baseUrl, kind, profile, workerOrigin, secret) {
-    const resolved = new URL(child, baseUrl).href;
+    const base = new URL(baseUrl);
+    const resolvedUrl = new URL(child, base);
+    // Some providers (Moonflix) put the access key in the playlist query
+    // string. Relative child playlists and segments need the same key.
+    if (profile === "moonflix" && !resolvedUrl.search && base.search) {
+      resolvedUrl.search = base.search;
+    }
+    const resolved = resolvedUrl.href;
     this.validateUpstreamUrl(resolved);
     return this.createMediaUrl(workerOrigin, resolved, kind, profile, secret);
   },
@@ -804,11 +832,159 @@ export default {
     };
   },
 
+  // === Moonflix Extractor ===
+  // The new NetMirror sites (netmirror.ltd / netmirror.film) play through the
+  // Moonflix embed. Its stream API returns a signed HLS master playlist with
+  // quality variants and WebVTT subtitle tracks.
+  async extractMoonflix(tmdbId, isMovie, season, episode, label = "Moonflix") {
+    const params = new URLSearchParams({ tmdb: String(tmdbId) });
+    if (isMovie) {
+      params.set("type", "movie");
+    } else {
+      params.set("s", String(season));
+      params.set("e", String(episode));
+    }
+    const headers = {
+      "User-Agent": USER_AGENT,
+      Accept: "application/json",
+      Referer: MOONFLIX_REFERER,
+    };
+    const response = await fetch(`${MOONFLIX_API}?${params}`, {
+      headers,
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!response.ok) throw new Error(`Moonflix API HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data || data.available === false) {
+      throw new Error((data && data.error) || "Moonflix has no stream for this title");
+    }
+    const sources = Array.isArray(data.sources) ? data.sources : [];
+    const source = sources.find((entry) => entry && entry.url);
+    if (!source) throw new Error("Moonflix returned no playable source");
+    const masterUrl = this.absolutize(source.url, MOONFLIX_API);
+    if (!masterUrl) throw new Error("Moonflix returned an invalid stream URL");
+
+    const qualities = [];
+    const subtitles = [];
+    const playlistHeaders = { "User-Agent": USER_AGENT, Referer: MOONFLIX_REFERER };
+    try {
+      const playlistResponse = await fetch(this.moonflixProxyUrl(masterUrl), {
+        headers: playlistHeaders,
+        signal: AbortSignal.timeout(20000),
+      });
+      if (playlistResponse.ok) {
+        const text = await playlistResponse.text();
+        const lines = text.split(/\r?\n/);
+        const subtitleTracks = [];
+        for (let index = 0; index < lines.length; index++) {
+          const line = lines[index].trim();
+          if (line.startsWith("#EXT-X-MEDIA:") && line.includes("TYPE=SUBTITLES")) {
+            const name = this.attribute(line, "NAME") || this.attribute(line, "LANGUAGE") || "Subtitle";
+            const language = this.attribute(line, "LANGUAGE") || name;
+            const uri = this.attribute(line, "URI");
+            if (uri) {
+              const trackUrl = new URL(uri, masterUrl);
+              if (!trackUrl.search && new URL(masterUrl).search) {
+                trackUrl.search = new URL(masterUrl).search;
+              }
+              subtitleTracks.push({
+                language,
+                label: name,
+                url: trackUrl.href,
+              });
+            }
+            continue;
+          }
+          if (line.startsWith("#EXT-X-STREAM-INF:")) {
+            const resolution = this.attribute(line, "RESOLUTION") || "";
+            const height = parseInt(resolution.split("x")[1] || "0", 10) || 0;
+            let next = index + 1;
+            while (next < lines.length && (!lines[next].trim() || lines[next].trim().startsWith("#"))) next++;
+            const child = lines[next] ? lines[next].trim() : "";
+            if (child) {
+              const childUrl = new URL(child, masterUrl);
+              if (!childUrl.search && new URL(masterUrl).search) {
+                childUrl.search = new URL(masterUrl).search;
+              }
+              qualities.push({
+                label: height > 0 ? `${height}p` : "Auto",
+                url: childUrl.href,
+                height,
+                codec: "h264",
+              });
+            }
+          }
+        }
+        // Subtitle tracks are tiny HLS playlists that point at one WebVTT file.
+        for (const track of subtitleTracks.slice(0, 12)) {
+          try {
+            const subResponse = await fetch(this.moonflixProxyUrl(track.url), {
+              headers: playlistHeaders,
+              signal: AbortSignal.timeout(10000),
+            });
+            if (!subResponse.ok) throw new Error(`HTTP ${subResponse.status}`);
+            const subText = await subResponse.text();
+            const childLine = subText
+              .split(/\r?\n/)
+              .map((entry) => entry.trim())
+              .find((entry) => entry && !entry.startsWith("#"));
+            if (!childLine) continue;
+            const vttUrl = new URL(childLine, track.url);
+            if (!vttUrl.search && new URL(track.url).search) {
+              vttUrl.search = new URL(track.url).search;
+            }
+            subtitles.push({ language: track.label || track.language, url: vttUrl.href });
+          } catch (error) {
+            console.log(`Moonflix subtitle ${track.language} failed: ${error.message}`);
+          }
+        }
+      }
+    } catch (error) {
+      console.log(`Moonflix playlist parse failed: ${error.message}`);
+    }
+
+    // Return the master playlist as the main URL. It carries the separate
+    // audio tracks, subtitle tracks and all video variants, so HLS players
+    // (hls.js, ExoPlayer) keep audio and can switch quality by themselves.
+    return {
+      url: masterUrl,
+      source: label,
+      type: "hls",
+      referer: MOONFLIX_REFERER,
+      profile: "moonflix",
+      qualities: [{ label: "Auto", url: masterUrl, height: 0, codec: "h264" }],
+      subtitles,
+    };
+  },
+
+  attribute(line, name) {
+    const quoted = line.match(new RegExp(`${name}="([^"]*)"`));
+    if (quoted) return quoted[1];
+    const plain = line.match(new RegExp(`${name}=([^,]*)`));
+    return plain ? plain[1].trim() : "";
+  },
+
+  // Moonflix media hosts (rousav.tech) reject fetches from Cloudflare Worker
+  // IPs. The Moonflix player proxy fetches the same URLs and keeps access keys.
+  moonflixProxyUrl(url) {
+    const params = new URLSearchParams({
+      url,
+      referer: MOONFLIX_REFERER,
+      origin: "https://player.moonflix.website",
+      playlist: "origin",
+    });
+    return `https://player.moonflix.website/proxy/stream?${params}`;
+  },
+
   // === NetMirror Extractor ===
-  // NetMirror (net79.cc / net78.cc / netmirror.movie) fronts a MovieBox CDN.
-  // /api/variants-tmdb gives the language variants, /api/download-info gives
-  // the MP4 renditions and captions. Try each mirror when one is blocked.
+  // NetMirror (netmirror.ltd / netmirror.film) plays through the Moonflix HLS
+  // API. Keep the legacy mirror flow as a fallback.
   async extractNetMirror(tmdbId, isMovie, season, episode) {
+    try {
+      return await this.extractMoonflix(tmdbId, isMovie, season, episode, "NetMirror");
+    } catch (error) {
+      console.log(`NetMirror Moonflix flow failed: ${error.message}`);
+    }
     const type = isMovie ? "movie" : "tv";
     const se = isMovie ? 0 : season;
     const ep = isMovie ? 0 : episode;
@@ -1240,7 +1416,8 @@ export default {
 
     // Mirrors the servers the apps expose.
     const servers = [
-      { name: "NetMirror", domain: "net79.cc" },
+      { name: "NetMirror", domain: "netmirror.ltd" },
+      { name: "Moonflix", domain: "player.moonflix.website" },
       { name: "Nimbus", domain: "movieboxhd.net" },
       { name: "VixSrc", domain: "vixsrc.to" },
       { name: "VidLink", domain: "vidlink.pro" },
@@ -1249,7 +1426,8 @@ export default {
 
     // Extractors implemented by the apps / this worker.
     const extractors = [
-      { name: "NetMirror", domain: "net79.cc", kind: "api" },
+      { name: "NetMirror", domain: "netmirror.ltd", kind: "api" },
+      { name: "Moonflix", domain: "player.moonflix.website", kind: "api" },
       { name: "Nimbus", domain: "movieboxhd.net", kind: "api" },
       { name: "VixSrc", domain: "vixsrc.to", kind: "api" },
       { name: "VidLink", domain: "vidlink.pro", kind: "api" },

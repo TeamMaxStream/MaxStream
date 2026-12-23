@@ -89,8 +89,8 @@ class StreamExtractor(private val context: Context) {
         private const val MOVIEBOX_REFERER = "https://moviebox01.com/"
         /** NetMirror mirror domains, tried in order when one is blocked. */
         private val NET_MIRROR_BASES = listOf(
-            "https://net79.cc",
-            "https://net78.cc",
+            "https://netmirror.ltd",
+            "https://netmirror.film",
             "https://netmirror.movie",
         )
         private const val NIMBUS_API = "https://h5-api.aoneroom.com"
@@ -651,13 +651,16 @@ class StreamExtractor(private val context: Context) {
             val id = request.tmdbId
             val servers = mutableListOf<StreamServer>()
 
-            // NetMirror keys everything by TMDB id and serves whole-file MP4s,
-            // so it resolves without embed scraping. First in the race.
+            // NetMirror (netmirror.ltd / netmirror.film) now plays through the
+            // Moonflix HLS API, which the MaxStream API Worker resolves.
             servers += StreamServer(
                 "NetMirror",
-                "https://net79.cc/api/variants-tmdb/" +
-                    (if (request.isMovie) "movie" else "tv") +
-                    "/$id?se=${request.season}&ep=${request.episode}",
+                "https://$MAX_STREAM_API_HOST/v1/stream" +
+                    "?tmdb=$id" +
+                    "&type=${if (request.isMovie) "movie" else "tv"}" +
+                    "&season=${request.season}" +
+                    "&episode=${request.episode}" +
+                    "&server=netmirror",
             )
 
             servers += StreamServer(

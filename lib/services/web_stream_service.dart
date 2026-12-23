@@ -16,8 +16,8 @@ class WebStreamService {
     {
       'name': 'NetMirror',
       'id': 'netmirror',
-      'movieUrl': 'https://net79.cc/watch-tmdb/{id}',
-      'tvUrl': 'https://net79.cc/watch-tmdb/{id}',
+      'movieUrl': 'https://netmirror.ltd/watch-tmdb/{id}',
+      'tvUrl': 'https://netmirror.ltd/watch-tmdb/{id}',
     },
     {
       'name': 'Nimbus',
