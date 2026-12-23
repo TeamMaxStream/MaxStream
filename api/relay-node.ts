@@ -15,7 +15,7 @@ const CORS: Record<string, string> = {
   "Access-Control-Allow-Headers":
     "Content-Type, Range, If-Range, X-Client-Token, X-Client-Info, X-Request-Lang, Authorization, Referer",
   "Access-Control-Expose-Headers":
-    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified",
+    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, x-user",
 };
 
 function jsonError(res: any, status: number, error: string) {
@@ -62,10 +62,16 @@ export default async function handler(req: any, res: any) {
   };
 
   if (rule.profile === "vixsrc") {
-    headers.Referer = "https://vixsrc.to";
+    headers.Referer = "https://vixsrc.to/";
     headers.Origin = "https://vixsrc.to";
     headers.Accept = "application/json, text/javascript, */*; q=0.01";
     headers["Accept-Language"] = "en-US,en;q=0.9";
+    headers["sec-ch-ua"] = '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"';
+    headers["sec-ch-ua-mobile"] = "?0";
+    headers["sec-ch-ua-platform"] = '"Windows"';
+    headers["sec-fetch-dest"] = "empty";
+    headers["sec-fetch-mode"] = "cors";
+    headers["sec-fetch-site"] = "same-origin";
   } else if (rule.profile === "nimbus") {
     headers.Referer = "https://moviebox01.com/";
     headers.Accept = "application/json";
@@ -119,6 +125,7 @@ export default async function handler(req: any, res: any) {
     "etag",
     "last-modified",
     "location",
+    "x-user",
   ]) {
     const value = upstream.headers.get(name);
     if (value) res.setHeader(name, value);
