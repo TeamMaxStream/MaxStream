@@ -17,7 +17,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers":
     "Content-Type, Range, If-Range, X-Client-Token, X-Client-Info, X-Request-Lang, Authorization, Referer",
   "Access-Control-Expose-Headers":
-    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified",
+    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, x-user",
 };
 
 function jsonError(status: number, error: string) {
@@ -64,7 +64,7 @@ export default async function handler(request: Request): Promise<Response> {
     headers.Referer = "https://vixsrc.to/";
     headers.Origin = "https://vixsrc.to";
   } else if (rule.profile === "nimbus") {
-    headers.Referer = "https://moviebox01.com/";
+    headers.Referer = request.headers.get("referer") || "https://moviebox01.com/";
     headers.Accept = "application/json";
     for (const name of [
       "authorization",
@@ -114,6 +114,7 @@ export default async function handler(request: Request): Promise<Response> {
     "ETag",
     "Last-Modified",
     "Location",
+    "x-user",
   ]) {
     const value = upstream.headers.get(name);
     if (value) out.set(name, value);

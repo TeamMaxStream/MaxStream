@@ -73,7 +73,12 @@ export default async function handler(req: any, res: any) {
     headers["sec-fetch-mode"] = "cors";
     headers["sec-fetch-site"] = "same-origin";
   } else if (rule.profile === "nimbus") {
-    headers.Referer = "https://moviebox01.com/";
+    const incomingRef = req.headers["referer"];
+    headers.Referer = incomingRef
+      ? Array.isArray(incomingRef)
+        ? incomingRef[0]
+        : incomingRef
+      : "https://moviebox01.com/";
     headers.Accept = "application/json";
     for (const name of [
       "authorization",
