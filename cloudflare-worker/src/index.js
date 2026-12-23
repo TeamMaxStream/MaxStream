@@ -345,14 +345,30 @@ export default {
       if (range) headers.Range = range;
       if (ifRange) headers["If-Range"] = ifRange;
 
-      const fetchUrl =
+      const fetchCandidates =
         payload.profile === "moonflix"
-          ? this.moonflixProxyUrl(payload.url)
-          : payload.url;
-      const { response, effectiveUrl } = await this.fetchWithRedirects(
-        fetchUrl,
-        { method: request.method === "HEAD" ? "HEAD" : "GET", headers }
-      );
+          ? [this.moonflixProxyUrl(payload.url), payload.url]
+          : [payload.url];
+      let response = null;
+      let effectiveUrl = payload.url;
+      for (const candidate of fetchCandidates) {
+        try {
+          const result = await this.fetchWithRedirects(candidate, {
+            method: request.method === "HEAD" ? "HEAD" : "GET",
+            headers,
+          });
+          response = result.response;
+          effectiveUrl = result.effectiveUrl;
+        } catch (error) {
+          response = null;
+          continue;
+        }
+        if (response.ok || response.status === 206 || response.status === 416) break;
+        try {
+          await response.body?.cancel();
+        } catch (_) {}
+      }
+      if (!response) throw new Error("Upstream fetch failed");
       if (!response.ok && response.status !== 206 && response.status !== 416) {
         const detail = await response.text().catch(() => "");
         console.log(
@@ -467,6 +483,11 @@ export default {
       (hostname === "hakunaymatata.com" || hostname.endsWith(".hakunaymatata.com"))
     ) {
       return `${this.mediaRelay || MEDIA_RELAY_DEFAULT}?url=${encodeURIComponent(upstreamUrl)}`;
+    }
+    // TV shows on gzip.rousav.tech are public and send CORS headers, so the
+    // player can load them directly without a worker round trip.
+    if (profile === "moonflix" && hostname.endsWith("gzip.rousav.tech")) {
+      return upstreamUrl;
     }
     const payload = {
       v: 1,
@@ -868,12 +889,8 @@ export default {
     const subtitles = [];
     const playlistHeaders = { "User-Agent": USER_AGENT, Referer: MOONFLIX_REFERER };
     try {
-      const playlistResponse = await fetch(this.moonflixProxyUrl(masterUrl), {
-        headers: playlistHeaders,
-        signal: AbortSignal.timeout(20000),
-      });
-      if (playlistResponse.ok) {
-        const text = await playlistResponse.text();
+      const text = await this.fetchMoonflixText(masterUrl, playlistHeaders, 20000);
+      {
         const lines = text.split(/\r?\n/);
         const subtitleTracks = [];
         for (let index = 0; index < lines.length; index++) {
@@ -918,12 +935,7 @@ export default {
         // Subtitle tracks are tiny HLS playlists that point at one WebVTT file.
         for (const track of subtitleTracks.slice(0, 12)) {
           try {
-            const subResponse = await fetch(this.moonflixProxyUrl(track.url), {
-              headers: playlistHeaders,
-              signal: AbortSignal.timeout(10000),
-            });
-            if (!subResponse.ok) throw new Error(`HTTP ${subResponse.status}`);
-            const subText = await subResponse.text();
+            const subText = await this.fetchMoonflixText(track.url, playlistHeaders, 10000);
             const childLine = subText
               .split(/\r?\n/)
               .map((entry) => entry.trim())
@@ -974,6 +986,28 @@ export default {
       playlist: "origin",
     });
     return `https://player.moonflix.website/proxy/stream?${params}`;
+  },
+
+  async fetchMoonflixText(url, headers, timeout = 20000) {
+    let lastError = new Error("Moonflix playlist unavailable");
+    for (const candidate of [this.moonflixProxyUrl(url), url]) {
+      try {
+        const response = await fetch(candidate, {
+          headers,
+          signal: AbortSignal.timeout(timeout),
+        });
+        if (!response.ok) {
+          lastError = new Error(`HTTP ${response.status}`);
+          continue;
+        }
+        const text = await response.text();
+        if (text.trimStart().startsWith("#EXTM3U")) return text;
+        lastError = new Error("Not an HLS playlist");
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
   },
 
   // === NetMirror Extractor ===
