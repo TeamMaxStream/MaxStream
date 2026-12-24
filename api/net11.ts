@@ -1,0 +1,760 @@
+import { createHmac, timingSafeEqual } from "crypto";
+
+// Extraktor for the Net11 / PrimeMirror site (https://net11.cc/home).
+// The desktop API (net11.cc/pv) is blocked for datacenter IPs, so the live
+// mobile API (net89.cc/mobile/pv) is used. The returned HLS manifest is built
+// by this endpoint because NetMirror serves a placeholder manifest and keeps
+// the real MPEG-TS segments under the content id, disguised as .jpg/.js files.
+
+const UA_MOBILE =
+  "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+const UA_DESKTOP =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const MOBILE_BASE = "https://net89.cc";
+const NET11_BASE = "https://net11.cc/pv";
+const TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
+const TOKEN_TTL_SECONDS = 6 * 60 * 60;
+const SECRET = process.env.PROXY_SECRET || process.env.NET11_SECRET || "maxstream-net11-v1";
+
+const CORS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Range, If-Range",
+  "Access-Control-Expose-Headers":
+    "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified",
+};
+
+const QUALITY_RES: Record<string, { width: number; height: number; bandwidth: number }> = {
+  "1080p": { width: 1920, height: 1080, bandwidth: 1000000 },
+  "720p": { width: 1280, height: 720, bandwidth: 600000 },
+  "480p": { width: 854, height: 480, bandwidth: 400000 },
+  "360p": { width: 640, height: 360, bandwidth: 300000 },
+};
+
+type AudioTrack = { i: number; code: string; name: string };
+type SubTrack = { label: string; code: string; url: string };
+
+type MainToken = {
+  v: 1;
+  k: "m";
+  id: string;
+  host: string;
+  prefix: string;
+  count: number;
+  avg: number;
+  qs: string[];
+  audios: AudioTrack[];
+  title: string;
+  year: string;
+  exp: number;
+};
+
+type SegToken = {
+  v: 1;
+  k: "s" | "a";
+  h: string;
+  i: string;
+  p: string;
+  q?: string;
+  a?: number;
+  exp: number;
+};
+
+type SubToken = {
+  v: 1;
+  k: "t";
+  u: string;
+  exp: number;
+};
+
+function json(res: any, status: number, body: any) {
+  res.statusCode = status;
+  for (const [name, value] of Object.entries(CORS)) res.setHeader(name, value);
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(body));
+}
+
+function text(res: any, status: number, body: string, type: string, extra: Record<string, string> = {}) {
+  res.statusCode = status;
+  for (const [name, value] of Object.entries(CORS)) res.setHeader(name, value);
+  res.setHeader("Content-Type", type);
+  for (const [name, value] of Object.entries(extra)) res.setHeader(name, value);
+  res.end(body);
+}
+
+function b64url(input: string | Buffer): string {
+  return Buffer.from(input).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromB64url(value: string): Buffer {
+  return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+}
+
+function signToken(payload: object): string {
+  const body = b64url(JSON.stringify(payload));
+  const sig = createHmac("sha256", SECRET).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+function verifyToken<T extends { exp?: number }>(raw: string | null): T | null {
+  if (!raw) return null;
+  const dot = raw.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const body = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  const expected = createHmac("sha256", SECRET).update(body).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(fromB64url(body).toString("utf8")) as T;
+    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function mobileHeaders(cookie = "", ua = UA_MOBILE): Record<string, string> {
+  const headers: Record<string, string> = {
+    "User-Agent": ua,
+    Referer: `${MOBILE_BASE}/`,
+    Origin: MOBILE_BASE,
+    Accept: "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+  };
+  if (cookie) headers.Cookie = `t_hash_t=${cookie}; ott=pv; hd=on`;
+  return headers;
+}
+
+let cookieCache: { value: string; exp: number } | null = null;
+
+async function getGuestCookie(): Promise<string> {
+  if (cookieCache && cookieCache.exp > Date.now()) return cookieCache.value;
+  const response = await fetch(`${MOBILE_BASE}/verify.php`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "User-Agent": UA_MOBILE,
+      Referer: `${MOBILE_BASE}/`,
+      Origin: MOBILE_BASE,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: `g-recaptcha-response=${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    signal: AbortSignal.timeout(15000),
+  });
+  const setCookies =
+    typeof (response.headers as any).getSetCookie === "function"
+      ? (response.headers as any).getSetCookie()
+      : [response.headers.get("set-cookie") || ""];
+  for (const line of setCookies) {
+    const match = String(line).match(/t_hash_t=([^;]+)/i);
+    if (match) {
+      const value = match[1];
+      cookieCache = { value, exp: Date.now() + 25 * 60 * 1000 };
+      return value;
+    }
+  }
+  throw new Error(`Net11 verify failed (HTTP ${response.status})`);
+}
+
+async function fetchJson(url: string, cookie: string): Promise<any> {
+  const response = await fetch(url, {
+    headers: mobileHeaders(cookie),
+    signal: AbortSignal.timeout(18000),
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(`Net11 API HTTP ${response.status}: ${body.slice(0, 120)}`);
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error(`Net11 API returned invalid JSON: ${body.slice(0, 120)}`);
+  }
+}
+
+function normalize(value: string): string {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+async function tmdbTitle(tmdbId: string, isMovie: boolean): Promise<{ title: string; year: string }> {
+  try {
+    const kind = isMovie ? "movie" : "tv";
+    const response = await fetch(
+      `https://api.themoviedb.org/3/${kind}/${encodeURIComponent(tmdbId)}?api_key=${TMDB_KEY}&language=en-US`,
+      { signal: AbortSignal.timeout(10000), headers: { Accept: "application/json" } }
+    );
+    if (!response.ok) return { title: "", year: "" };
+    const data = (await response.json()) as any;
+    const title = data.title || data.name || "";
+    const date = data.release_date || data.first_air_date || "";
+    return { title, year: date ? String(date).slice(0, 4) : "" };
+  } catch {
+    return { title: "", year: "" };
+  }
+}
+
+type SearchItem = { id: string; t: string; y?: string; r?: string };
+
+function pickSearchResult(items: SearchItem[], title: string, isMovie: boolean, year?: string): SearchItem | null {
+  if (!items.length) return null;
+  const wanted = normalize(title);
+  const wantedYear = String(year || "").trim();
+  const isSeries = (item: SearchItem) => /series|season|episode/i.test(String(item.r || ""));
+  const scored = items.map((item) => {
+    const name = normalize(item.t || "");
+    let score = 0;
+    if (name === wanted) score += 100;
+    else if (name.startsWith(wanted) || wanted.startsWith(name)) score += 60;
+    else if (name.includes(wanted) || wanted.includes(name)) score += 30;
+    if (isMovie && !isSeries(item)) score += 20;
+    if (!isMovie && isSeries(item)) score += 20;
+    if (wantedYear && String(item.y || "") === wantedYear) score += 15;
+    return { item, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0].score > 0 ? scored[0].item : null;
+}
+
+async function searchTitle(title: string, isMovie: boolean, year: string, cookie: string): Promise<SearchItem> {
+  if (!title.trim()) throw new Error("Net11 needs a title to search");
+  const url = `${MOBILE_BASE}/mobile/pv/search.php?s=${encodeURIComponent(title.trim())}&t=${Math.floor(Date.now() / 1000)}`;
+  const data = await fetchJson(url, cookie);
+  const items: SearchItem[] = Array.isArray(data?.searchResult) ? data.searchResult : [];
+  const picked = pickSearchResult(items, title, isMovie, year) || items[0];
+  if (!picked?.id) throw new Error(`Net11 has no title for "${title}"`);
+  return picked;
+}
+
+async function resolveEpisode(seriesId: string, season: number, episode: number, cookie: string): Promise<string> {
+  const post = await fetchJson(
+    `${MOBILE_BASE}/mobile/pv/post.php?id=${encodeURIComponent(seriesId)}`,
+    cookie
+  );
+  if (!post || (post.status && post.status !== "y")) {
+    throw new Error(`Net11 post failed: ${post?.error || "unknown error"}`);
+  }
+  const seasons: any[] = Array.isArray(post.season) ? post.season : [];
+  const target = seasons.find((s) => String(s?.s) === String(season));
+  if (!target?.id) throw new Error(`Net11 has no season ${season}`);
+
+  const findEp = (list: any): string | null => {
+    if (!Array.isArray(list)) return null;
+    const want = `e${episode}`;
+    const found = list.find((e) => String(e?.ep || "").toLowerCase() === want);
+    return found?.id || null;
+  };
+
+  const direct = findEp(post.episodes);
+  if (direct) {
+    const first = Array.isArray(post.episodes) ? post.episodes[0] : null;
+    if (!first || String(first.s || "") === `S${season}` || String(first.s || "") === String(season)) {
+      return direct;
+    }
+  }
+  for (let page = 1; page <= 8; page++) {
+    const data = await fetchJson(
+      `${MOBILE_BASE}/mobile/pv/episodes.php?s=${encodeURIComponent(target.id)}&series=${encodeURIComponent(seriesId)}&page=${page}&t=${Math.floor(Date.now() / 1000)}`,
+      cookie
+    );
+    const id = findEp(data?.episodes);
+    if (id) return id;
+    if (!data?.nextPageShow) break;
+  }
+  throw new Error(`Net11 has no episode S${season}E${episode}`);
+}
+
+async function fetchText(url: string, headers: Record<string, string>): Promise<string> {
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(18000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
+
+async function probeRange(url: string, headers: Record<string, string>): Promise<boolean> {
+  try {
+    const response = await fetch(url, {
+      headers: { ...headers, Range: "bytes=0-1" },
+      signal: AbortSignal.timeout(10000),
+    });
+    try {
+      await response.body?.cancel();
+    } catch {}
+    return response.status === 206 || response.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+async function countSegments(
+  cdnHost: string,
+  id: string,
+  quality: string,
+  prefix: string,
+  estimate: number,
+  headers: Record<string, string>
+): Promise<number> {
+  const urlFor = (n: number) =>
+    `https://${cdnHost}/files/${encodeURIComponent(id)}/${quality}/${prefix}_${String(n).padStart(3, "0")}.jpg`;
+  if (estimate > 0 && (await probeRange(urlFor(estimate - 1), headers))) {
+    if (!(await probeRange(urlFor(estimate), headers))) return estimate;
+  }
+  let lo = 0;
+  let hi = Math.max(estimate * 2, 64);
+  while ((await probeRange(urlFor(hi), headers)) && hi < 20000) {
+    lo = hi;
+    hi *= 2;
+  }
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (await probeRange(urlFor(mid), headers)) lo = mid;
+    else hi = mid;
+  }
+  return lo + 1;
+}
+
+async function buildStream(
+  origin: string,
+  titleParam: string,
+  tmdbId: string,
+  isMovie: boolean,
+  season: number,
+  episode: number
+): Promise<any> {
+  const cookie = await getGuestCookie();
+  let title = titleParam.trim();
+  let year = "";
+  if (!title && tmdbId) {
+    const meta = await tmdbTitle(tmdbId, isMovie);
+    title = meta.title;
+    year = meta.year;
+  }
+  if (!title) throw new Error("Net11 needs title or tmdb_id");
+
+  const found = await searchTitle(title, isMovie, year, cookie);
+  let contentId = found.id;
+  if (!isMovie) contentId = await resolveEpisode(found.id, season, episode, cookie);
+
+  const playlist = await fetchJson(
+    `${MOBILE_BASE}/mobile/pv/playlist.php?id=${encodeURIComponent(contentId)}`,
+    cookie
+  );
+  const first = Array.isArray(playlist) ? playlist[0] : null;
+  if (!first) throw new Error("Net11 playlist empty");
+
+  const master = await fetchText(
+    `${MOBILE_BASE}/mobile/pv/hls/${encodeURIComponent(contentId)}.m3u8?in=unknown::ek&hd=off&lang=eng`,
+    mobileHeaders(cookie)
+  );
+  if (!master.includes("#EXTM3U")) throw new Error("Net11 master playlist missing");
+
+  const cdnMatch = master.match(/https:\/\/([a-z0-9.-]+)\/files\//i);
+  if (!cdnMatch) throw new Error("Net11 master has no CDN host");
+  const cdnHost = cdnMatch[1];
+
+  const audios: AudioTrack[] = [];
+  for (const rawLine of master.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!/TYPE=AUDIO/i.test(line)) continue;
+    const idxMatch = line.match(/\/a\/(\d+)\/\1\.m3u8/i);
+    if (!idxMatch) continue;
+    const code = (line.match(/LANGUAGE="([^"]+)"/i)?.[1] || "und").toLowerCase();
+    const name = (line.match(/NAME="([^"]+)"/i)?.[1] || code).replace(/^\d+\.\s*/, "");
+    const index = parseInt(idxMatch[1], 10);
+    if (!audios.some((a) => a.i === index)) audios.push({ i: index, code, name });
+  }
+  if (!audios.length) audios.push({ i: 0, code: "eng", name: "English" });
+
+  const cdnHeaders: Record<string, string> = {
+    "User-Agent": UA_MOBILE,
+    Referer: `${MOBILE_BASE}/`,
+    Origin: MOBILE_BASE,
+    Accept: "*/*",
+  };
+
+  let prefix = "";
+  let durations: number[] = [];
+  let audioIndex = audios[0].i;
+  for (const track of audios) {
+    try {
+      const audioText = await fetchText(
+        `https://${cdnHost}/files/${encodeURIComponent(contentId)}/a/${track.i}/${track.i}.m3u8`,
+        cdnHeaders
+      );
+      const durs = [...audioText.matchAll(/#EXTINF:([\d.]+)/g)]
+        .map((m) => parseFloat(m[1]))
+        .filter((n) => Number.isFinite(n));
+      const seg = audioText
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .find((s) => s && !s.startsWith("#"));
+      if (durs.length && seg && seg.includes("_")) {
+        prefix = seg.split("_")[0];
+        durations = durs;
+        audioIndex = track.i;
+        break;
+      }
+    } catch {
+      // try the next audio track
+    }
+  }
+  if (!prefix || !durations.length) throw new Error("Net11 audio track unavailable");
+
+  const headersForCdn = { ...cdnHeaders, Referer: `${MOBILE_BASE}/` };
+  const qualities: string[] = [];
+  for (const q of ["1080p", "720p", "480p", "360p"]) {
+    const ok = await probeRange(
+      `https://${cdnHost}/files/${encodeURIComponent(contentId)}/${q}/${prefix}_000.jpg`,
+      headersForCdn
+    );
+    if (ok) qualities.push(q);
+  }
+  if (!qualities.length) throw new Error("Net11 has no playable video quality");
+
+  const avg = durations.reduce((a, b) => a + b, 0) / durations.length;
+  let count = durations.length;
+  const counted = await countSegments(cdnHost, contentId, qualities[0], prefix, count, headersForCdn);
+  if (counted > 0) count = counted;
+
+  const subs: SubTrack[] = [];
+  const rawTracks = Array.isArray(first?.tracks) ? first.tracks : [];
+  for (const track of rawTracks) {
+    if (!track || !track.file) continue;
+    let url = String(track.file);
+    if (url.startsWith("//")) url = `https:${url}`;
+    if (!url.startsWith("http")) continue;
+    const label = String(track.label || track.language || "Subtitle");
+    const code = String(track.language || "").toLowerCase();
+    if (!subs.some((s) => s.url === url)) subs.push({ label, code, url });
+  }
+
+  // Keep the token small: durations are generated from the average length.
+  const payload: MainToken = {
+    v: 1,
+    k: "m",
+    id: contentId,
+    host: cdnHost,
+    prefix,
+    count,
+    avg,
+    qs: qualities,
+    audios,
+    title: first.title || found.t || title,
+    year: String(found.y || year || ""),
+    exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS,
+  };
+  const token = signToken(payload);
+  const masterUrl = `${origin}/api/net11?action=master&token=${encodeURIComponent(token)}`;
+
+  const defaultAudio = audios.find((a) => /^en/i.test(a.code)) || audios[0];
+  const qualitiesPayload = [
+    { label: "Auto", url: masterUrl, height: 0, codec: "h264" },
+    ...qualities.map((q) => ({
+      label: q.replace("p", "p"),
+      url: `${origin}/api/net11?action=master&token=${encodeURIComponent(token)}&prefer=${q}`,
+      height: QUALITY_RES[q]?.height || 0,
+      codec: "h264",
+    })),
+  ];
+  const subtitlesPayload = subs.map((sub) => {
+    const subToken = signToken({
+      v: 1,
+      k: "t",
+      u: sub.url,
+      exp: payload.exp,
+    } as SubToken);
+    return {
+      language: sub.label,
+      label: sub.label,
+      url: `${origin}/api/net11?action=sub&st=${encodeURIComponent(subToken)}`,
+    };
+  });
+
+  return {
+    ok: true,
+    provider: "PrimeMirror",
+    label: "PrimeMirror",
+    source: "PrimeMirror",
+    type: "hls",
+    direct: true,
+    url: masterUrl,
+    qualities: qualitiesPayload,
+    subtitles: subtitlesPayload,
+    defaultAudio: defaultAudio.code,
+    audioIndex,
+    title: payload.title,
+    year: payload.year,
+  };
+}
+
+async function masterPlaylist(origin: string, payload: MainToken, prefer: string): Promise<string> {
+  const token = signToken(payload);
+  const qs = prefer && payload.qs.includes(prefer) ? [prefer] : payload.qs;
+  const defaultAudio = payload.audios.find((a) => /^en/i.test(a.code)) || payload.audios[0];
+  const lines: string[] = ["#EXTM3U", "#EXT-X-VERSION:3"];
+  for (const audio of payload.audios) {
+    const isDefault = audio.i === defaultAudio.i;
+    lines.push(
+      `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",LANGUAGE="${audio.code}",NAME="${audio.name.replace(/"/g, "")}",` +
+        `${isDefault ? 'DEFAULT=YES,AUTOSELECT=YES,' : 'DEFAULT=NO,AUTOSELECT=NO,'}URI="${origin}/api/net11?action=audio&a=${audio.i}&token=${encodeURIComponent(token)}"`
+    );
+  }
+  for (const q of qs) {
+    const meta = QUALITY_RES[q] || { width: 1280, height: 720, bandwidth: 600000 };
+    const segToken = signToken({
+      v: 1,
+      k: "s",
+      h: payload.host,
+      i: payload.id,
+      p: payload.prefix,
+      q,
+      exp: payload.exp,
+    } as SegToken);
+    lines.push(
+      `#EXT-X-STREAM-INF:BANDWIDTH=${meta.bandwidth},RESOLUTION=${meta.width}x${meta.height},AUDIO="aac"`,
+      `${origin}/api/net11?action=video&q=${encodeURIComponent(q)}&st=${encodeURIComponent(segToken)}&t=${Math.floor(payload.avg * 1000)}&n=${payload.count}`
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+function mediaPlaylist(
+  origin: string,
+  helper: string,
+  payload: MainToken,
+  kind: "a" | "s",
+  quality: string,
+  audioIndex: number,
+  segToken: string
+): string {
+  const lines = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    `#EXT-X-TARGETDURATION:${Math.max(1, Math.ceil(payload.avg))}`,
+    "#EXT-X-MEDIA-SEQUENCE:0",
+  ];
+  for (let n = 0; n < payload.count; n++) {
+    lines.push(`#EXTINF:${payload.avg.toFixed(6)},`);
+    lines.push(`${origin}/api/net11?action=seg&k=${kind}${kind === "s" ? `&q=${encodeURIComponent(quality)}` : `&a=${audioIndex}`}&n=${n}&${helper}`);
+  }
+  lines.push("#EXT-X-ENDLIST");
+  return lines.join("\n") + "\n";
+}
+
+function srtToVtt(input: string): string {
+  const text = input.replace(/^\uFEFF/, "").replace(/\r/g, "");
+  // If it is already WebVTT, return as-is.
+  if (text.trimStart().startsWith("WEBVTT")) return text;
+  const body = text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  return `WEBVTT\n\n${body}`;
+}
+
+export default async function handler(req: any, res: any) {
+  for (const [name, value] of Object.entries(CORS)) res.setHeader(name, value);
+  if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+  if (!["GET", "HEAD"].includes(req.method)) return json(res, 405, { error: "Method not allowed" });
+
+  const url = new URL(req.url, "https://relay.local");
+  const action = (url.searchParams.get("action") || "stream").toLowerCase();
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const protocol = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
+  const origin = `${protocol}://${req.headers.host}`;
+
+  try {
+    if (action === "debug") {
+      const out: any = {};
+      const probe = async (name: string, fn: () => Promise<any>) => {
+        try {
+          out[name] = await fn();
+        } catch (error: any) {
+          out[name] = { error: String(error?.message || error) };
+        }
+      };
+      let cookie = "";
+      await probe("verify", async () => {
+        cookie = await getGuestCookie();
+        return { ok: true, cookieLen: cookie.length };
+      });
+      await probe("net89_search", async () => {
+        const r = await fetch(`${MOBILE_BASE}/mobile/pv/search.php?s=Inception`, { headers: mobileHeaders(cookie) });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("net11_search", async () => {
+        const r = await fetch(`${NET11_BASE}/search.php?s=Inception`, {
+          headers: { "User-Agent": UA_DESKTOP, Referer: `${NET11_BASE}/` },
+        });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("net89_master", async () => {
+        const r = await fetch(
+          `${MOBILE_BASE}/mobile/pv/hls/0HBUB1JMA08CJWY8V76RCRPTSP.m3u8?in=unknown::ek&hd=off&lang=eng`,
+          { headers: mobileHeaders(cookie) }
+        );
+        return { status: r.status, body: (await r.text()).slice(0, 160) };
+      });
+      await probe("audio_m3u8", async () => {
+        const r = await fetch(
+          "https://s14.freecdn2.top/files/0HBUB1JMA08CJWY8V76RCRPTSP/a/0/0.m3u8",
+          { headers: mobileHeaders(cookie) }
+        );
+        return { status: r.status, body: (await r.text()).slice(0, 120) };
+      });
+      await probe("video_seg", async () => {
+        const r = await fetch(
+          "https://s14.freecdn2.top/files/0HBUB1JMA08CJWY8V76RCRPTSP/720p/9846_000.jpg",
+          { headers: { ...mobileHeaders(cookie), Range: "bytes=0-15" } }
+        );
+        return { status: r.status, ct: r.headers.get("content-type") };
+      });
+      return json(res, 200, out);
+    }
+
+    if (action === "stream") {
+      const title = url.searchParams.get("title") || url.searchParams.get("name") || "";
+      const tmdb = url.searchParams.get("tmdb") || url.searchParams.get("tmdb_id") || "";
+      const type = (url.searchParams.get("type") || "movie").toLowerCase();
+      const isMovie = type === "movie" || type === "1" || url.searchParams.get("is_movie") === "true";
+      const season = parseInt(url.searchParams.get("season") || "1", 10) || 1;
+      const episode = parseInt(url.searchParams.get("episode") || "1", 10) || 1;
+      const result = await buildStream(origin, title, tmdb, isMovie, season, episode);
+      return json(res, 200, result);
+    }
+
+    if (action === "master") {
+      const payload = verifyToken<MainToken>(url.searchParams.get("token"));
+      if (!payload || payload.k !== "m") return json(res, 400, { error: "Invalid token" });
+      const body = await masterPlaylist(origin, payload, url.searchParams.get("prefer") || "");
+      return text(res, 200, body, "application/vnd.apple.mpegurl", { "Cache-Control": "no-store" });
+    }
+
+    if (action === "audio") {
+      const payload = verifyToken<MainToken>(url.searchParams.get("token"));
+      if (!payload || payload.k !== "m") return json(res, 400, { error: "Invalid token" });
+      const idx = parseInt(url.searchParams.get("a") || String(payload.audios[0].i), 10);
+      const track = payload.audios.find((a) => a.i === idx) || payload.audios[0];
+      const segToken = signToken({
+        v: 1,
+        k: "a",
+        h: payload.host,
+        i: payload.id,
+        p: payload.prefix,
+        a: track.i,
+        exp: payload.exp,
+      } as SegToken);
+      const body = mediaPlaylist(origin, `st=${encodeURIComponent(segToken)}`, payload, "a", "", track.i, segToken);
+      return text(res, 200, body, "application/vnd.apple.mpegurl", { "Cache-Control": "no-store" });
+    }
+
+    if (action === "video") {
+      const segToken = url.searchParams.get("st") || "";
+      const payload = verifyToken<SegToken>(segToken);
+      if (!payload || payload.k !== "s" || !payload.q) return json(res, 400, { error: "Invalid segment token" });
+      // A main token is embedded in the playlist helper below through the query.
+      const count = parseInt(url.searchParams.get("n") || "0", 10);
+      const avg = (parseInt(url.searchParams.get("t") || "0", 10) || 10000) / 1000;
+      if (!count || count <= 0 || count > 20000) return json(res, 400, { error: "Invalid segment count" });
+      const lines = [
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        `#EXT-X-TARGETDURATION:${Math.max(1, Math.ceil(avg))}`,
+        "#EXT-X-MEDIA-SEQUENCE:0",
+      ];
+      for (let n = 0; n < count; n++) {
+        lines.push(`#EXTINF:${avg.toFixed(6)},`);
+        lines.push(`${origin}/api/net11?action=seg&k=s&q=${encodeURIComponent(payload.q)}&n=${n}&st=${encodeURIComponent(segToken)}`);
+      }
+      lines.push("#EXT-X-ENDLIST");
+      return text(res, 200, lines.join("\n") + "\n", "application/vnd.apple.mpegurl", { "Cache-Control": "no-store" });
+    }
+
+    if (action === "seg") {
+      const kind = url.searchParams.get("k") || "s";
+      let payload: SegToken | null = null;
+      if (kind === "a") {
+        const mainToken = url.searchParams.get("token");
+        if (mainToken) {
+          const main = verifyToken<MainToken>(mainToken);
+          const st = verifyToken<SegToken>(url.searchParams.get("st"));
+          if (main && st) payload = { ...st, k: "a", a: st.a ?? main.audios[0].i };
+        }
+        if (!payload) {
+          const st = verifyToken<SegToken>(url.searchParams.get("st"));
+          if (st) payload = { ...st, k: "a" };
+        }
+        if (!payload) {
+          // Audio segment URLs generated by mediaPlaylist use st only.
+          const st = verifyToken<SegToken>(url.searchParams.get("st"));
+          if (st) payload = { ...st, k: "a" };
+        }
+      } else {
+        const st = verifyToken<SegToken>(url.searchParams.get("st"));
+        if (st) payload = { ...st, k: "s", q: st.q || url.searchParams.get("q") || undefined };
+      }
+      if (!payload) return json(res, 400, { error: "Invalid media token" });
+      const n = parseInt(url.searchParams.get("n") || "-1", 10);
+      if (!Number.isFinite(n) || n < 0) return json(res, 400, { error: "Invalid segment" });
+      const pad = String(n).padStart(3, "0");
+      let targetUrl = "";
+      if (payload.k === "a") {
+        const audioIdx = payload.a ?? 0;
+        targetUrl = `https://${payload.h}/files/${encodeURIComponent(payload.i)}/a/${audioIdx}/${payload.p}_${pad}.js`;
+      } else {
+        if (!payload.q || !QUALITY_RES[payload.q]) return json(res, 400, { error: "Invalid quality" });
+        targetUrl = `https://${payload.h}/files/${encodeURIComponent(payload.i)}/${payload.q}/${payload.p}_${pad}.jpg`;
+      }
+      const headers: Record<string, string> = {
+        "User-Agent": UA_MOBILE,
+        Referer: `${MOBILE_BASE}/`,
+        Origin: MOBILE_BASE,
+        Accept: "*/*",
+      };
+      const range = req.headers["range"];
+      if (range) headers.Range = Array.isArray(range) ? range[0] : range;
+      const upstream = await fetch(targetUrl, { headers, signal: AbortSignal.timeout(25000) });
+      if (!upstream.ok && upstream.status !== 206) {
+        return json(res, 502, { error: `CDN HTTP ${upstream.status}` });
+      }
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      res.statusCode = upstream.status;
+      for (const [name, value] of Object.entries(CORS)) res.setHeader(name, value);
+      const ct = upstream.headers.get("content-type") || "video/mp2t";
+      res.setHeader("Content-Type", ct.toLowerCase().includes("image") || ct.toLowerCase().includes("javascript") ? "video/mp2t" : ct);
+      const len = upstream.headers.get("content-length");
+      if (len) res.setHeader("Content-Length", len);
+      const cr = upstream.headers.get("content-range");
+      if (cr) res.setHeader("Content-Range", cr);
+      res.setHeader("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.end(buffer);
+      return;
+    }
+
+    if (action === "sub") {
+      const subToken = verifyToken<SubToken>(url.searchParams.get("st"));
+      if (!subToken || subToken.k !== "t" || !subToken.u) return json(res, 400, { error: "Invalid subtitle token" });
+      const response = await fetch(subToken.u, {
+        headers: { "User-Agent": UA_MOBILE, Referer: `${MOBILE_BASE}/`, Accept: "*/*" },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) return json(res, 502, { error: `Subtitle HTTP ${response.status}` });
+      const body = srtToVtt(await response.text());
+      return text(res, 200, body, "text/vtt; charset=utf-8", { "Cache-Control": "private, max-age=300" });
+    }
+
+    return json(res, 404, { error: "Unknown action" });
+  } catch (error: any) {
+    return json(res, 502, { error: String(error?.message || error) });
+  }
+}

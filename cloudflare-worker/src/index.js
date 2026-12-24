@@ -23,6 +23,7 @@ const NIMBUS_API = "https://h5-api.aoneroom.com";
 const NIMBUS_SITE = "https://moviebox01.com";
 const MEDIA_RELAY_DEFAULT = "https://media-proxy-vercel.vercel.app/api/media";
 const PROVIDER_RELAY = "https://media-proxy-vercel.vercel.app/api/relay-node";
+const PRIMEMIRROR_API = "https://media-proxy-vercel.vercel.app/api/net11";
 const MD5_SHIFTS = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
@@ -164,6 +165,8 @@ export default {
 
     const extractors = {
       netmirror: () => this.extractNetMirror(tmdbId, isMovie, season, episode),
+      primemirror: () => this.extractPrimeMirror(tmdbId, isMovie, season, episode, title),
+      net11: () => this.extractPrimeMirror(tmdbId, isMovie, season, episode, title),
       moonflix: () => this.extractMoonflix(tmdbId, isMovie, season, episode),
       nimbus: () => this.extractNimbus(title, isMovie, season, episode),
       vixsrc: () => this.extractVixSrc(tmdbId, isMovie, season, episode),
@@ -203,7 +206,7 @@ export default {
     // Try all servers in order. Each provider is bounded by a timeout so one
     // slow or hanging host (e.g. NetMirror from Cloudflare) cannot stall the
     // whole chain.
-    for (const id of ["netmirror", "nimbus", "vixsrc", "2embed"]) {
+    for (const id of ["netmirror", "primemirror", "nimbus", "vixsrc", "2embed"]) {
       try {
         const result = await Promise.race([
           extractors[id](),
@@ -232,6 +235,28 @@ export default {
   async createPublicResult(result, env, workerOrigin) {
     if (!env.PROXY_SECRET) throw new Error("PROXY_SECRET is not configured");
     this.validateUpstreamUrl(result.url);
+    if (result.direct) {
+      const payload = {
+        ok: true,
+        provider: result.profile || "primemirror",
+        label: result.source || "PrimeMirror",
+        url: result.url,
+        source: result.source || "PrimeMirror",
+        type: result.type || "hls",
+      };
+      if (Array.isArray(result.qualities)) {
+        payload.qualities = result.qualities.map((quality) => ({
+          label: quality.label,
+          height: quality.height,
+          codec: quality.codec,
+          url: quality.url,
+        }));
+      }
+      if (Array.isArray(result.subtitles)) {
+        payload.subtitles = result.subtitles;
+      }
+      return payload;
+    }
     const profile = this.profileForResult(result);
     const type = result.type === "hls" ? "hls" : result.type === "dash" ? "dash" : "direct";
     // HLS manifests get rewritten; direct MP4/DASH is streamed through the same
@@ -285,6 +310,7 @@ export default {
     if (result.profile) return result.profile;
     const source = result.source || "";
     if (source === "NetMirror") return "netmirror";
+    if (source === "PrimeMirror" || source === "Net11") return "primemirror";
     if (source === "Moonflix") return "moonflix";
     if (source === "Nimbus") return "nimbus";
     if (source === "VixSrc") return "vixsrc";
@@ -311,6 +337,9 @@ export default {
       headers.Origin = "https://vidlink.pro";
     } else if (profile === "netmirror") {
       headers.Referer = `${NETMIRROR_BASE}/`;
+    } else if (profile === "primemirror" || profile === "net11") {
+      headers.Referer = "https://net89.cc/";
+      headers.Origin = "https://net89.cc";
     } else if (profile === "moonflix") {
       headers.Referer = MOONFLIX_REFERER;
       headers.Origin = "https://player.moonflix.website";
@@ -881,6 +910,44 @@ export default {
       referer: `${NIMBUS_SITE}/`,
       qualities: options,
       subtitles,
+    };
+  },
+
+  // === PrimeMirror (Net11) Extractor ===
+  // Net11 serves a Prime Video style catalog. The Vercel endpoint does the
+  // guest handshake, title search, season/episode lookup and HLS rebuilding,
+  // because the site's desktop API blocks datacenter IPs.
+  async extractPrimeMirror(tmdbId, isMovie, season, episode, title = "") {
+    const params = new URLSearchParams({
+      action: "stream",
+      tmdb: String(tmdbId),
+      type: isMovie ? "movie" : "tv",
+      season: String(season),
+      episode: String(episode),
+    });
+    if (title) params.set("title", title);
+    const response = await fetch(`${PRIMEMIRROR_API}?${params}`, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      signal: AbortSignal.timeout(35000),
+    });
+    const bodyText = await response.text();
+    let data = null;
+    try {
+      data = JSON.parse(bodyText);
+    } catch (_) {
+      // handled below
+    }
+    if (!response.ok || !data || !data.url) {
+      throw new Error((data && data.error) || `PrimeMirror HTTP ${response.status}`);
+    }
+    return {
+      url: data.url,
+      source: "PrimeMirror",
+      type: "hls",
+      direct: true,
+      profile: "primemirror",
+      qualities: Array.isArray(data.qualities) ? data.qualities : [],
+      subtitles: Array.isArray(data.subtitles) ? data.subtitles : [],
     };
   },
 
@@ -1573,6 +1640,7 @@ export default {
     // Mirrors the servers the apps expose.
     const servers = [
       { name: "NetMirror", domain: "netmirror.ltd" },
+      { name: "PrimeMirror", domain: "net11.cc" },
       { name: "Moonflix", domain: "player.moonflix.website" },
       { name: "Nimbus", domain: "movieboxhd.net" },
       { name: "VixSrc", domain: "vixsrc.to" },
@@ -1582,6 +1650,7 @@ export default {
     // Extractors implemented by the apps / this worker.
     const extractors = [
       { name: "NetMirror", domain: "netmirror.ltd", kind: "api" },
+      { name: "PrimeMirror", domain: "net11.cc", kind: "api" },
       { name: "Moonflix", domain: "player.moonflix.website", kind: "api" },
       { name: "Nimbus", domain: "movieboxhd.net", kind: "api" },
       { name: "VixSrc", domain: "vixsrc.to", kind: "api" },

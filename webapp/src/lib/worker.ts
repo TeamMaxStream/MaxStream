@@ -28,6 +28,11 @@ export const SERVERS: ServerOption[] = [
     description: "TMDB based, MP4, multiple audio languages and subtitles",
   },
   {
+    id: "primemirror",
+    label: "PrimeMirror",
+    description: "Prime Video style library, HLS, multiple audio languages and subtitles",
+  },
+  {
     id: "nimbus",
     label: "Nimbus",
     description: "MovieBox library, MP4, subtitles",
