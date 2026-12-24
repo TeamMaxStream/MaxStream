@@ -610,8 +610,8 @@ export default {
       console.log(`${label} Moonflix fallback failed: ${error.message}`);
     }
     try {
-      const result = await this.extractVidLink(tmdbId, isMovie, season, episode);
-      if (result) {
+      const result = await this.extractVidLinkDirect(tmdbId, isMovie, season, episode);
+      if (result && (await this.verifyMediaUrl(result.url, "vidlink"))) {
         result.source = label;
         result.profile = "vidlink";
         return result;
@@ -1183,6 +1183,46 @@ export default {
   // nonce(24) || secretbox(mediaId || be64(expiresAt)). The API answers
   // `null` under load, so retry before giving up.
   async extractVidLink(tmdbId, isMovie, season, episode) {
+    try {
+      const result = await this.extractVidLinkDirect(tmdbId, isMovie, season, episode);
+      if (result && (await this.verifyMediaUrl(result.url, "vidlink"))) return result;
+      console.log("VidLink stream unavailable; using fallback");
+    } catch (error) {
+      console.log(`VidLink direct failed: ${error.message}; using fallback`);
+    }
+    try {
+      const fallback = await this.extractMoonflix(tmdbId, isMovie, season, episode, "VidLink");
+      if (fallback) return fallback;
+    } catch (error) {
+      console.log(`VidLink Moonflix fallback failed: ${error.message}`);
+    }
+    throw new Error("VidLink failed");
+  },
+
+  async verifyMediaUrl(url, profile) {
+    try {
+      const headers = this.profileHeaders(profile, url);
+      headers.Range = "bytes=0-1";
+      const response = await fetch(url, {
+        headers,
+        redirect: "follow",
+        signal: AbortSignal.timeout(12000),
+      });
+      const type = String(response.headers.get("content-type") || "").toLowerCase();
+      try {
+        await response.body?.cancel();
+      } catch (_) {}
+      return (
+        (response.status === 200 || response.status === 206 || response.status === 416) &&
+        !type.includes("text/html") &&
+        !type.includes("application/json")
+      );
+    } catch (_) {
+      return false;
+    }
+  },
+
+  async extractVidLinkDirect(tmdbId, isMovie, season, episode) {
     const mediaId = String(tmdbId);
     const token = this.vidLinkToken(mediaId);
     const apiUrl = isMovie
@@ -1226,10 +1266,21 @@ export default {
     if (!data) throw new Error(`VidLink API failed (${lastError ? lastError.message : "empty response"})`);
 
     const stream = data.stream;
+    const isPlayableUrl = (value) => {
+      try {
+        const parsed = new URL(value);
+        const host = parsed.hostname.toLowerCase();
+        if (host.endsWith("fzmovies.net") || host.endsWith("fzmovies.cms")) return false;
+        if (/\.html?$/i.test(parsed.pathname) || /\.html?-/i.test(parsed.pathname)) return false;
+        return parsed.pathname.includes("/resource/") || /\.(mp4|m3u8|webm)$/i.test(parsed.pathname);
+      } catch (_) {
+        return false;
+      }
+    };
     const qualities = [];
     for (const [label, entry] of Object.entries(stream.qualities || {})) {
       const url = this.absolutize(entry && entry.url, VIDLINK_BASE);
-      if (!url) continue;
+      if (!url || !isPlayableUrl(url)) continue;
       qualities.push({
         label: /p$/i.test(label) ? label : `${label}p`,
         url,
@@ -1240,7 +1291,7 @@ export default {
     }
     if (qualities.length === 0 && stream.playlist) {
       const url = this.absolutize(stream.playlist, VIDLINK_BASE);
-      if (url) qualities.push({ label: "Auto", url, height: 0, codec: "h264" });
+      if (url && isPlayableUrl(url)) qualities.push({ label: "Auto", url, height: 0, codec: "h264" });
     }
     if (qualities.length === 0) throw new Error("VidLink returned no playable qualities");
 
@@ -1316,7 +1367,7 @@ export default {
         "Referer": "https://goodstream.one",
       },
       redirect: "follow",
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(5000),
     });
 
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
