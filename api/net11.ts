@@ -618,6 +618,31 @@ export default async function handler(req: any, res: any) {
         );
         return { status: r.status, ct: r.headers.get("content-type") };
       });
+      const appUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0 /OS.GatuNewTV v1.0";
+      const appHeaders = {
+        "User-Agent": appUa,
+        "X-Requested-With": "NetmirrorNewTV v1.0",
+        Accept: "application/json, text/plain, */*",
+        Ott: "pv",
+      };
+      await probe("checknewtv", async () => {
+        const r = await fetch("https://mobiledetect.app/checknewtv.php", { headers: appHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("newtv_search", async () => {
+        const r = await fetch("https://tv.imgcdn.kim/newtv/search.php?s=Inception", { headers: appHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 240) };
+      });
+      await probe("newtv_player", async () => {
+        const r = await fetch("https://tv.imgcdn.kim/newtv/player.php?id=0HBUB1JMA08CJWY8V76RCRPTSP", { headers: appHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 240) };
+      });
+      await probe("newtv_master", async () => {
+        const r = await fetch("https://tv.imgcdn.kim/newtv/hls/pv/0HBUB1JMA08CJWY8V76RCRPTSP.m3u8", {
+          headers: { ...appHeaders, Accept: "*/*", Referer: "https://net89.cc/", Usertoken: "none" },
+        });
+        return { status: r.status, body: (await r.text()).slice(0, 240) };
+      });
       return json(res, 200, out);
     }
 
