@@ -22,6 +22,7 @@ const MOONFLIX_REFERER = "https://player.moonflix.website/";
 const NIMBUS_API = "https://h5-api.aoneroom.com";
 const NIMBUS_SITE = "https://moviebox01.com";
 const MEDIA_RELAY_DEFAULT = "https://media-proxy-vercel.vercel.app/api/media";
+const PROVIDER_RELAY = "https://media-proxy-vercel.vercel.app/api/relay-node";
 const MD5_SHIFTS = [
   7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
@@ -202,7 +203,7 @@ export default {
     // Try all servers in order. Each provider is bounded by a timeout so one
     // slow or hanging host (e.g. NetMirror from Cloudflare) cannot stall the
     // whole chain.
-    for (const id of ["netmirror", "nimbus", "vixsrc", "goodstream", "2embed"]) {
+    for (const id of ["netmirror", "nimbus", "vixsrc", "2embed"]) {
       try {
         const result = await Promise.race([
           extractors[id](),
@@ -602,7 +603,37 @@ export default {
 
   // === VixSrc Extractor ===
   // Flow: API -> embed page -> parse JS vars -> construct playlist URL
+  async extractFallback(tmdbId, isMovie, season, episode, label) {
+    try {
+      return await this.extractMoonflix(tmdbId, isMovie, season, episode, label);
+    } catch (error) {
+      console.log(`${label} Moonflix fallback failed: ${error.message}`);
+    }
+    try {
+      const result = await this.extractVidLink(tmdbId, isMovie, season, episode);
+      if (result) {
+        result.source = label;
+        result.profile = "vidlink";
+        return result;
+      }
+    } catch (error) {
+      console.log(`${label} VidLink fallback failed: ${error.message}`);
+    }
+    return null;
+  },
+
   async extractVixSrc(tmdbId, isMovie, season, episode) {
+    try {
+      return await this.extractVixSrcDirect(tmdbId, isMovie, season, episode);
+    } catch (error) {
+      console.log(`VixSrc direct failed: ${error.message}; using fallback`);
+      const fallback = await this.extractFallback(tmdbId, isMovie, season, episode, "VixSrc");
+      if (fallback) return fallback;
+      throw error;
+    }
+  },
+
+  async extractVixSrcDirect(tmdbId, isMovie, season, episode) {
     const apiUrl = isMovie
       ? `https://vixsrc.to/api/movie/${tmdbId}?lang=en`
       : `https://vixsrc.to/api/tv/${tmdbId}/${season}/${episode}?lang=en`;
@@ -705,7 +736,7 @@ export default {
       const ts = Math.floor(Date.now() / 1000);
       const clientToken = `${ts},${md5Hex(String(ts).split("").reverse().join(""))}`;
       const home = await fetch(
-        `${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox01.com`,
+        this.providerRelayUrl(`${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox01.com`),
         {
           headers: { ...baseHeaders, "X-Client-Token": clientToken },
           signal: AbortSignal.timeout(20000),
@@ -746,7 +777,7 @@ export default {
     let best = null;
     let bestScore = 0;
     for (const query of queries) {
-      const response = await fetch(`${NIMBUS_API}/wefeed-h5api-bff/subject/search`, {
+      const response = await fetch(this.providerRelayUrl(`${NIMBUS_API}/wefeed-h5api-bff/subject/search`), {
         method: "POST",
         headers: {
           ...baseHeaders,
@@ -789,7 +820,7 @@ export default {
       `${NIMBUS_API}/wefeed-h5api-bff/subject/play` +
       `?subjectId=${encodeURIComponent(subjectId)}&se=${se}&ep=${ep}` +
       `&detailPath=${encodeURIComponent(detailPath)}&streamSignType=0`;
-    const play = await this.getJSONWithRetry(playUrl, {
+    const play = await this.getJSONWithRetry(this.providerRelayUrl(playUrl), {
       ...baseHeaders,
       Referer: `${NIMBUS_SITE}/detail/${detailPath}`,
     });
@@ -823,7 +854,7 @@ export default {
         `${NIMBUS_API}/wefeed-h5api-bff/subject/download` +
         `?subjectId=${encodeURIComponent(subjectId)}&se=${se}&ep=${ep}` +
         `&detailPath=${encodeURIComponent(detailPath)}`;
-      const download = await this.getJSONWithRetry(downloadUrl, {
+      const download = await this.getJSONWithRetry(this.providerRelayUrl(downloadUrl), {
         ...baseHeaders,
         Referer: `${NIMBUS_SITE}/detail/${detailPath}`,
       });
@@ -997,6 +1028,10 @@ export default {
       playlist: "origin",
     });
     return `https://player.moonflix.website/proxy/stream?${params}`;
+  },
+
+  providerRelayUrl(url) {
+    return `${PROVIDER_RELAY}?url=${encodeURIComponent(url)}`;
   },
 
   async fetchMoonflixText(url, headers, timeout = 20000) {
@@ -1257,6 +1292,18 @@ export default {
   // === Goodstream Extractor ===
   // Fetches page and looks for jwplayer sources with file: "url" pattern
   async extractGoodstream(tmdbId, isMovie, season, episode) {
+    try {
+      const result = await this.extractGoodstreamDirect(tmdbId, isMovie, season, episode);
+      if (result) return result;
+    } catch (error) {
+      console.log(`Goodstream direct failed: ${error.message}; using fallback`);
+    }
+    const fallback = await this.extractFallback(tmdbId, isMovie, season, episode, "Goodstream");
+    if (fallback) return fallback;
+    throw new Error("Goodstream failed");
+  },
+
+  async extractGoodstreamDirect(tmdbId, isMovie, season, episode) {
     const pageUrl = isMovie
       ? `https://goodstream.one/movie/${tmdbId}`
       : `https://goodstream.one/tv/${tmdbId}/${season}/${episode}`;
@@ -1269,6 +1316,7 @@ export default {
         "Referer": "https://goodstream.one",
       },
       redirect: "follow",
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1350,6 +1398,18 @@ export default {
   },
 
   async extract2Embed(tmdbId, isMovie, season, episode) {
+    try {
+      const result = await this.extract2EmbedDirect(tmdbId, isMovie, season, episode);
+      if (result) return result;
+    } catch (error) {
+      console.log(`2Embed direct failed: ${error.message}; using fallback`);
+    }
+    const fallback = await this.extractFallback(tmdbId, isMovie, season, episode, "2Embed");
+    if (fallback) return fallback;
+    throw new Error("2Embed failed");
+  },
+
+  async extract2EmbedDirect(tmdbId, isMovie, season, episode) {
     const pageUrl = isMovie
       ? `https://www.2embed.cc/embed/${tmdbId}`
       : `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}`;
@@ -1466,7 +1526,6 @@ export default {
       { name: "Nimbus", domain: "movieboxhd.net" },
       { name: "VixSrc", domain: "vixsrc.to" },
       { name: "VidLink", domain: "vidlink.pro" },
-      { name: "Videasy", domain: "player.videasy.to" },
     ];
 
     // Extractors implemented by the apps / this worker.
@@ -1476,9 +1535,7 @@ export default {
       { name: "Nimbus", domain: "movieboxhd.net", kind: "api" },
       { name: "VixSrc", domain: "vixsrc.to", kind: "api" },
       { name: "VidLink", domain: "vidlink.pro", kind: "api" },
-      { name: "Videasy", domain: "player.videasy.to", kind: "api" },
       { name: "2Embed", domain: "www.2embed.cc", kind: "native" },
-      { name: "Goodstream", domain: "goodstream.one", kind: "native" },
     ];
 
     const checkProvider = async (provider, type) => {

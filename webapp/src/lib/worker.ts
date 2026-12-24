@@ -128,14 +128,10 @@ export async function extractStream({
     season: String(season),
     episode: String(episode),
   });
-  if (server && server !== MAXSTREAM_API_SERVER && server !== "nimbus")
-    params.set("server", server);
+  if (server && server !== MAXSTREAM_API_SERVER) params.set("server", server);
   if (title.trim()) params.set("title", title.trim());
 
-  const endpoint =
-    server === "nimbus"
-      ? `${NIMBUS_URL}?${params}`
-      : `${EXTRACTOR_BASE}/v1/stream?${params}`;
+  const endpoint = `${EXTRACTOR_BASE}/v1/stream?${params}`;
 
   const response = await fetch(endpoint, {
     headers: { Accept: "application/json" },
