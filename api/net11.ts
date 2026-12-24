@@ -643,6 +643,31 @@ export default async function handler(req: any, res: any) {
         });
         return { status: r.status, body: (await r.text()).slice(0, 240) };
       });
+      const masterTarget = "https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8";
+      const encTarget = encodeURIComponent(masterTarget);
+      const proxyHeaders = {
+        "User-Agent": appUa,
+        Referer: "https://net89.cc/",
+        "X-Requested-With": "NetmirrorNewTV v1.0",
+        Ott: "nf",
+        Accept: "*/*",
+      };
+      await probe("freeproxy_direct", async () => {
+        const r = await fetch(`https://freeproxy.dev/${masterTarget}`, { headers: proxyHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("freeproxy_query", async () => {
+        const r = await fetch(`https://freeproxy.dev/p?url=${encTarget}`, { headers: proxyHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("corsdev", async () => {
+        const r = await fetch(`https://proxy.cors.dev/${masterTarget}`, { headers: proxyHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("translate_post", async () => {
+        const r = await fetch("https://tv-imgcdn-kim.translate.goog/newtv/post.php?id=70131314&_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en");
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
       return json(res, 200, out);
     }
 
