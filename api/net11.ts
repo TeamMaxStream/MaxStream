@@ -707,6 +707,23 @@ export default async function handler(req: any, res: any) {
         const r2 = loc ? await fetch(loc, { headers: yxHeaders }) : null;
         return { s1: r1.status, loc: loc.slice(0, 180), s2: r2?.status, ct2: r2?.headers.get("content-type"), body2: r2 ? (await r2.text()).slice(0, 240) : "" };
       });
+      await probe("yandex_regions", async () => {
+        const hosts = ["translate.yandex.ru", "translate.yandex.by", "translate.yandex.kz", "translate.yandex.uz", "translate.yandex.com.tr", "translate.yandex.com.am", "translate.yandex.az", "translate.yandex.co.il", "translate.yandex.fr", "translate.yandex.de", "translate.yandex.com"];
+        const target = encodeURIComponent("https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8");
+        const out2: any = {};
+        await Promise.all(hosts.map(async (host) => {
+          try {
+            const r1 = await fetch(`https://${host}/translate?url=${target}&lang=en`, { headers: yxHeaders, redirect: "manual", signal: AbortSignal.timeout(8000) });
+            const loc = r1.headers.get("location") || "";
+            if (!loc) { out2[host] = { s1: r1.status, body: (await r1.text()).slice(0, 80) }; return; }
+            const r2 = await fetch(loc, { headers: yxHeaders, signal: AbortSignal.timeout(8000) });
+            out2[host] = { s1: r1.status, s2: r2.status, ct: r2.headers.get("content-type"), body: (await r2.text()).slice(0, 80) };
+          } catch (error: any) {
+            out2[host] = { error: String(error?.message || error).slice(0, 80) };
+          }
+        }));
+        return out2;
+      });
       return json(res, 200, out);
     }
 
