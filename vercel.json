@@ -4,7 +4,7 @@
   "installCommand": "cd webapp && npm install",
   "buildCommand": "cd webapp && npm run build",
   "outputDirectory": "webapp/dist",
-  "regions": ["jnb1"],
+  "regions": ["iad1"],
   "functions": {
     "api/relay-node.ts": {
       "memory": 1024,

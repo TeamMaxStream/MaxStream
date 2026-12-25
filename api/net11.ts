@@ -14,6 +14,28 @@ const UA_DESKTOP =
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const MOBILE_BASE = "https://net89.cc";
 const NET11_BASE = "https://net11.cc/pv";
+const NEWTV_BASE = "https://tv.imgcdn.kim";
+const NEWTV_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0 /OS.GatuNewTV v1.0";
+const NEWTV_REFERER = "https://net89.cc/";
+// The real NewTV master endpoint needs a Referer and is blocked for Vercel's
+// IP, so the JSON API goes through Google/Yandex translate proxies and the
+// master is fetched through those or by probing the known CDN hosts.
+const NEWTV_HOSTS = [
+  "s20.freecdn1.top",
+  "s21.makhi25.top",
+  "s22.makhi23.top",
+  "s23.nm-cdn9.top",
+  "s24.freecdn3.top",
+  "s25.nm-cdn6.top",
+  "s26.makhi24.top",
+  "s13.freecdn2.top",
+  "s14.freecdn2.top",
+  "s15.makhi26.top",
+  "s10.makhi22.top",
+  "s35.freecdn34.top",
+  "s36.freecdn34.top",
+];
 const TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
 const TOKEN_TTL_SECONDS = 6 * 60 * 60;
 const SECRET = process.env.PROXY_SECRET || process.env.NET11_SECRET || "maxstream-net11-v1";
@@ -318,6 +340,304 @@ async function countSegments(
   return lo + 1;
 }
 
+function newtvHeaders(ott = "nf"): Record<string, string> {
+  return {
+    "User-Agent": NEWTV_UA,
+    "X-Requested-With": "NetmirrorNewTV v1.0",
+    Accept: "application/json, text/plain, */*",
+    Ott: ott,
+    Referer: NEWTV_REFERER,
+  };
+}
+
+function parseJsonLoose(body: string): any {
+  const trimmed = body.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.search(/[\[{]/);
+    const end = Math.max(trimmed.lastIndexOf("}"), trimmed.lastIndexOf("]"));
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1));
+      } catch {}
+    }
+    throw new Error(`Invalid JSON: ${trimmed.slice(0, 100)}`);
+  }
+}
+
+async function newtvJson(path: string): Promise<any> {
+  const target = `${NEWTV_BASE}${path}`;
+  // Direct first: works on machines/IPs that are not blocked.
+  try {
+    const r = await fetch(target, { headers: newtvHeaders(), signal: AbortSignal.timeout(12000) });
+    if (r.ok) {
+      const text = await r.text();
+      if (!text.includes("Missing OTT") && !text.includes("Page Not Found")) return parseJsonLoose(text);
+    }
+  } catch {}
+  // Google Translate proxy: works from Vercel for search/post/player.
+  try {
+    const sep = path.includes("?") ? "&" : "?";
+    const gUrl = `https://tv-imgcdn-kim.translate.goog${path}${sep}_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en`;
+    const r = await fetch(gUrl, {
+      headers: { "User-Agent": UA_DESKTOP, Accept: "application/json, text/plain, */*" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) {
+      const text = await r.text();
+      if (!text.includes("Missing OTT") && !text.includes("Page Not Found")) return parseJsonLoose(text);
+    }
+  } catch {}
+  // Yandex proxy fallback (forwards Referer; strips Ott).
+  try {
+    const yUrl = `https://translate.yandex.com/translate?url=${encodeURIComponent(target)}&lang=en`;
+    const r = await fetch(yUrl, {
+      headers: { "User-Agent": NEWTV_UA, Referer: NEWTV_REFERER },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) {
+      const text = await r.text();
+      if (!text.includes("Missing OTT") && !text.includes("Page Not Found")) return parseJsonLoose(text);
+    }
+  } catch {}
+  throw new Error(`PrimeMirror API failed: ${path.split("?")[0]}`);
+}
+
+type NewTvSearchItem = { id: string; t: string };
+
+function pickNewTvSearch(items: NewTvSearchItem[], title: string): NewTvSearchItem | null {
+  if (!items.length) return null;
+  const wanted = normalize(title);
+  const scored = items.map((item) => {
+    const name = normalize(item.t || "");
+    let score = 0;
+    if (name === wanted) score += 100;
+    else if (name.startsWith(wanted) || wanted.startsWith(name)) score += 60;
+    else if (name.includes(wanted) || wanted.includes(name)) score += 30;
+    // Prefer shorter names when several start with the query.
+    score -= Math.min(10, Math.abs(name.length - wanted.length) / 4);
+    return { item, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0].score > 0 ? scored[0].item : null;
+}
+
+async function searchNewTv(title: string): Promise<NewTvSearchItem> {
+  if (!title.trim()) throw new Error("PrimeMirror needs a title to search");
+  const data = await newtvJson(`/newtv/search.php?s=${encodeURIComponent(title.trim())}`);
+  const items: NewTvSearchItem[] = Array.isArray(data?.searchResult) ? data.searchResult : [];
+  const picked = pickNewTvSearch(items, title) || items[0];
+  if (!picked?.id) throw new Error(`PrimeMirror has no title for "${title}"`);
+  return picked;
+}
+
+function seasonNumber(label: string): number | null {
+  const m = String(label || "").match(/season\s*(\d+)/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+async function resolveNewTvEpisode(
+  post: any,
+  season: number,
+  episode: number
+): Promise<string> {
+  const seasons: any[] = Array.isArray(post?.season) ? post.season : [];
+  if (!seasons.length) throw new Error("PrimeMirror: this title is not a series");
+  const target =
+    seasons.find((s) => seasonNumber(String(s?.s || "")) === season) ||
+    seasons[season - 1];
+  if (!target?.id) throw new Error(`PrimeMirror has no season ${season}`);
+
+  const findEp = (list: any): string | null => {
+    if (!Array.isArray(list)) return null;
+    const found = list.find((e) => {
+      const n = parseInt(String(e?.ep ?? "").replace(/[^0-9]/g, ""), 10);
+      if (Number.isFinite(n) && n > 0) return n === episode;
+      const info = Array.isArray(e?.info) ? e.info : [];
+      return info.includes(`E${episode}`);
+    });
+    return found?.id || null;
+  };
+
+  // post.php returns the episodes of the currently selected season.
+  const direct = findEp(post.episodes);
+  const first = Array.isArray(post.episodes) ? post.episodes[0] : null;
+  const info = Array.isArray(first?.info) ? first.info : [];
+  const epSeason = info.includes(`S${season}`) || seasonNumber(String(first?.s || "")) === season;
+  if (direct && epSeason) return direct;
+
+  // Other seasons need episodes.php, which requires the Ott header.
+  for (let page = 1; page <= 8; page++) {
+    const data = await newtvJson(
+      `/newtv/episodes.php?id=${encodeURIComponent(target.id)}&page=${page}`
+    );
+    const id = findEp(data?.episodes);
+    if (id) return id;
+    if (!data?.nextPageShow) break;
+  }
+  throw new Error(`PrimeMirror has no episode S${season}E${episode}`);
+}
+
+function parseNewTvMaster(master: string): {
+  host: string;
+  audios: AudioTrack[];
+  subs: SubTrack[];
+} {
+  let host = "";
+  const audios: AudioTrack[] = [];
+  const subs: SubTrack[] = [];
+  for (const rawLine of master.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (/TYPE=AUDIO/i.test(line)) {
+      const uri = line.match(/URI="([^"]+)"/i)?.[1] || "";
+      const hostMatch = uri.match(/^https?:\/\/([^/]+)\/files\//i);
+      if (hostMatch && hostMatch[1] && !host) host = hostMatch[1];
+      const idxMatch = uri.match(/\/a\/(\d+)\/\1\.m3u8/i);
+      if (!idxMatch) continue;
+      const code = (line.match(/LANGUAGE="([^"]+)"/i)?.[1] || "und").toLowerCase();
+      const name = (line.match(/NAME="([^"]+)"/i)?.[1] || code).replace(/^\d+\.\s*/, "");
+      const index = parseInt(idxMatch[1], 10);
+      if (!audios.some((a) => a.i === index)) audios.push({ i: index, code, name });
+    } else if (/TYPE=SUBTITLES/i.test(line)) {
+      const uri = line.match(/URI="([^"]+)"/i)?.[1] || "";
+      if (!uri) continue;
+      let url = uri;
+      if (url.startsWith("//")) url = `https:${url}`;
+      if (!url.startsWith("http")) continue;
+      const label = (line.match(/NAME="([^"]+)"/i)?.[1] || "Subtitle").trim();
+      const code = (line.match(/LANGUAGE="([^"]+)"/i)?.[1] || "").toLowerCase();
+      if (!subs.some((s) => s.url === url)) subs.push({ label, code, url });
+    }
+  }
+  return { host, audios, subs };
+}
+
+async function probeCdnText(url: string, timeoutMs = 6000): Promise<string | null> {
+  try {
+    const r = await fetch(url, {
+      headers: {
+        "User-Agent": NEWTV_UA,
+        Referer: NEWTV_REFERER,
+        Accept: "*/*",
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!r.ok) return null;
+    const body = await r.text();
+    return body.includes("#EXTM3U") ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+async function discoverNewTvSource(id: string): Promise<{
+  host: string;
+  audios: AudioTrack[];
+  subs: SubTrack[];
+}> {
+  // Try the known CDN hosts in parallel. The real host serves the audio
+  // playlist for this content id; other hosts answer 404.
+  const found = await Promise.all(
+    NEWTV_HOSTS.map(async (host) => {
+      const body = await probeCdnText(
+        `https://${host}/files/${encodeURIComponent(id)}/a/0/0.m3u8`,
+        7000
+      );
+      return body ? { host, body } : null;
+    })
+  );
+  const hit = found.find((x) => x);
+  if (!hit) throw new Error("PrimeMirror could not locate the CDN host");
+  const host = hit.host;
+
+  const tracks: AudioTrack[] = [{ i: 0, code: "und", name: "Audio 1" }];
+  const more = await Promise.all(
+    [1, 2, 3, 4, 5].map(async (i) => {
+      const body = await probeCdnText(
+        `https://${host}/files/${encodeURIComponent(id)}/a/${i}/${i}.m3u8`,
+        6000
+      );
+      return body ? i : null;
+    })
+  );
+  for (const i of more) {
+    if (i != null) tracks.push({ i, code: "und", name: `Audio ${tracks.length + 1}` });
+  }
+  const defaultIdx = tracks.length >= 4 && tracks[2] ? 2 : 0;
+  for (const t of tracks) {
+    if (t.i === defaultIdx) {
+      t.code = "eng";
+      t.name = "English";
+    }
+  }
+
+  const subLangs: [string, string][] = [
+    ["en", "English"],
+    ["es", "Spanish"],
+    ["fr", "French"],
+    ["de", "German"],
+    ["it", "Italian"],
+    ["pt", "Portuguese"],
+  ];
+  const subHits = await Promise.all(
+    subLangs.map(async ([code, label]) => {
+      const url = `https://subscdn.top/subs/${encodeURIComponent(id)}/${code}.m3u8`;
+      try {
+        const r = await fetch(url, {
+          headers: { "User-Agent": NEWTV_UA, Accept: "*/*" },
+          signal: AbortSignal.timeout(5000),
+        });
+        return r.ok ? { label, code, url } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  const subs: SubTrack[] = subHits.filter((x): x is SubTrack => !!x);
+  return { host, audios: tracks, subs };
+}
+
+async function fetchNewTvMaster(id: string): Promise<{
+  host: string;
+  audios: AudioTrack[];
+  subs: SubTrack[];
+}> {
+  const target = `${NEWTV_BASE}/newtv/hls/nf/${encodeURIComponent(id)}.m3u8`;
+  // Direct fetch works when the API server IP is allowed.
+  try {
+    const r = await fetch(target, {
+      headers: { ...newtvHeaders(), Accept: "*/*" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (r.ok) {
+      const text = await r.text();
+      if (text.includes("#EXTM3U")) {
+        const parsed = parseNewTvMaster(text);
+        if (parsed.host && parsed.audios.length) return parsed;
+      }
+    }
+  } catch {}
+  // Yandex proxy forwards Referer; works on some routes, fails on others.
+  try {
+    const yUrl = `https://translate.yandex.com/translate?url=${encodeURIComponent(target)}&lang=en`;
+    const headers = { "User-Agent": NEWTV_UA, Referer: NEWTV_REFERER };
+    const r1 = await fetch(yUrl, { headers, redirect: "manual", signal: AbortSignal.timeout(12000) });
+    const loc = r1.headers.get("location") || "";
+    if (loc) {
+      const r2 = await fetch(loc, { headers, signal: AbortSignal.timeout(12000) });
+      if (r2.ok) {
+        const text = await r2.text();
+        if (text.includes("#EXTM3U")) {
+          const parsed = parseNewTvMaster(text);
+          if (parsed.host && parsed.audios.length) return parsed;
+        }
+      }
+    }
+  } catch {}
+  return discoverNewTvSource(id);
+}
+
 async function buildStream(
   origin: string,
   titleParam: string,
@@ -326,7 +646,6 @@ async function buildStream(
   season: number,
   episode: number
 ): Promise<any> {
-  const cookie = await getGuestCookie();
   let title = titleParam.trim();
   let year = "";
   if (!title && tmdbId) {
@@ -334,46 +653,29 @@ async function buildStream(
     title = meta.title;
     year = meta.year;
   }
-  if (!title) throw new Error("Net11 needs title or tmdb_id");
+  if (!title) throw new Error("PrimeMirror needs title or tmdb_id");
 
-  const found = await searchTitle(title, isMovie, year, cookie);
-  let contentId = found.id;
-  if (!isMovie) contentId = await resolveEpisode(found.id, season, episode, cookie);
-
-  const playlist = await fetchJson(
-    `${MOBILE_BASE}/mobile/pv/playlist.php?id=${encodeURIComponent(contentId)}`,
-    cookie
-  );
-  const first = Array.isArray(playlist) ? playlist[0] : null;
-  if (!first) throw new Error("Net11 playlist empty");
-
-  const master = await fetchText(
-    `${MOBILE_BASE}/mobile/pv/hls/${encodeURIComponent(contentId)}.m3u8?in=unknown::ek&hd=off&lang=eng`,
-    mobileHeaders(cookie)
-  );
-  if (!master.includes("#EXTM3U")) throw new Error("Net11 master playlist missing");
-
-  const cdnMatch = master.match(/https:\/\/([a-z0-9.-]+)\/files\//i);
-  if (!cdnMatch) throw new Error("Net11 master has no CDN host");
-  const cdnHost = cdnMatch[1];
-
-  const audios: AudioTrack[] = [];
-  for (const rawLine of master.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!/TYPE=AUDIO/i.test(line)) continue;
-    const idxMatch = line.match(/\/a\/(\d+)\/\1\.m3u8/i);
-    if (!idxMatch) continue;
-    const code = (line.match(/LANGUAGE="([^"]+)"/i)?.[1] || "und").toLowerCase();
-    const name = (line.match(/NAME="([^"]+)"/i)?.[1] || code).replace(/^\d+\.\s*/, "");
-    const index = parseInt(idxMatch[1], 10);
-    if (!audios.some((a) => a.i === index)) audios.push({ i: index, code, name });
+  const found = await searchNewTv(title);
+  const post = await newtvJson(`/newtv/post.php?id=${encodeURIComponent(found.id)}`);
+  if (!post || (post.status && post.status !== "ok" && post.status !== "y")) {
+    throw new Error(`PrimeMirror post failed: ${post?.error || "unknown error"}`);
   }
-  if (!audios.length) audios.push({ i: 0, code: "eng", name: "English" });
+  let contentId: string = String(post.main_id || found.id);
+  const hasSeasons = Array.isArray(post.season) && post.season.length > 0;
+  if (hasSeasons) {
+    contentId = await resolveNewTvEpisode(post, season, episode);
+  }
+
+  const masterMeta = await fetchNewTvMaster(contentId);
+  const cdnHost = masterMeta.host;
+  const audios = masterMeta.audios.length
+    ? masterMeta.audios
+    : [{ i: 0, code: "eng", name: "English" }];
+  const subs = masterMeta.subs;
 
   const cdnHeaders: Record<string, string> = {
-    "User-Agent": UA_MOBILE,
-    Referer: `${MOBILE_BASE}/`,
-    Origin: MOBILE_BASE,
+    "User-Agent": NEWTV_UA,
+    Referer: NEWTV_REFERER,
     Accept: "*/*",
   };
 
@@ -391,8 +693,8 @@ async function buildStream(
         .filter((n) => Number.isFinite(n));
       const seg = audioText
         .split(/\r?\n/)
-        .map((s) => s.trim())
-        .find((s) => s && !s.startsWith("#"));
+        .map((x) => x.trim())
+        .find((x) => x && !x.startsWith("#"));
       if (durs.length && seg && seg.includes("_")) {
         prefix = seg.split("_")[0];
         durations = durs;
@@ -403,9 +705,9 @@ async function buildStream(
       // try the next audio track
     }
   }
-  if (!prefix || !durations.length) throw new Error("Net11 audio track unavailable");
+  if (!prefix || !durations.length) throw new Error("PrimeMirror audio track unavailable");
 
-  const headersForCdn = { ...cdnHeaders, Referer: `${MOBILE_BASE}/` };
+  const headersForCdn = { ...cdnHeaders, Referer: NEWTV_REFERER };
   const qualities: string[] = [];
   for (const q of ["1080p", "720p", "480p", "360p"]) {
     const ok = await probeRange(
@@ -414,26 +716,13 @@ async function buildStream(
     );
     if (ok) qualities.push(q);
   }
-  if (!qualities.length) throw new Error("Net11 has no playable video quality");
+  if (!qualities.length) throw new Error("PrimeMirror has no playable video quality");
 
   const avg = durations.reduce((a, b) => a + b, 0) / durations.length;
   let count = durations.length;
   const counted = await countSegments(cdnHost, contentId, qualities[0], prefix, count, headersForCdn);
   if (counted > 0) count = counted;
 
-  const subs: SubTrack[] = [];
-  const rawTracks = Array.isArray(first?.tracks) ? first.tracks : [];
-  for (const track of rawTracks) {
-    if (!track || !track.file) continue;
-    let url = String(track.file);
-    if (url.startsWith("//")) url = `https:${url}`;
-    if (!url.startsWith("http")) continue;
-    const label = String(track.label || track.language || "Subtitle");
-    const code = String(track.language || "").toLowerCase();
-    if (!subs.some((s) => s.url === url)) subs.push({ label, code, url });
-  }
-
-  // Keep the token small: durations are generated from the average length.
   const payload: MainToken = {
     v: 1,
     k: "m",
@@ -444,8 +733,8 @@ async function buildStream(
     avg,
     qs: qualities,
     audios,
-    title: first.title || found.t || title,
-    year: String(found.y || year || ""),
+    title: post.title || found.t || title,
+    year: String(post.year || found.t || year || ""),
     exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS,
   };
   const token = signToken(payload);
@@ -455,7 +744,7 @@ async function buildStream(
   const qualitiesPayload = [
     { label: "Auto", url: masterUrl, height: 0, codec: "h264" },
     ...qualities.map((q) => ({
-      label: q.replace("p", "p"),
+      label: q,
       url: `${origin}/api/net11?action=master&token=${encodeURIComponent(token)}&prefer=${q}`,
       height: QUALITY_RES[q]?.height || 0,
       codec: "h264",
@@ -862,10 +1151,28 @@ fetch(${JSON.stringify(target)}, { cache: "no-store", referrer: "https://net89.c
     if (action === "sub") {
       const subToken = verifyToken<SubToken>(url.searchParams.get("st"));
       if (!subToken || subToken.k !== "t" || !subToken.u) return json(res, 400, { error: "Invalid subtitle token" });
-      const response = await fetch(subToken.u, {
-        headers: { "User-Agent": UA_MOBILE, Referer: `${MOBILE_BASE}/`, Accept: "*/*" },
-        signal: AbortSignal.timeout(20000),
-      });
+      let subUrl = subToken.u;
+      const fetchSub = (target: string) =>
+        fetch(target, {
+          headers: { "User-Agent": NEWTV_UA, Referer: NEWTV_REFERER, Accept: "*/*" },
+          signal: AbortSignal.timeout(20000),
+        });
+      if (/\.m3u8(?:\?|$)/i.test(subUrl)) {
+        const idxRes = await fetchSub(subUrl);
+        if (idxRes.ok) {
+          const idxText = await idxRes.text();
+          const file = idxText
+            .split(/\r?\n/)
+            .map((x) => x.trim())
+            .find((x) => x && !x.startsWith("#"));
+          if (file) {
+            try {
+              subUrl = new URL(file, subUrl).toString();
+            } catch {}
+          }
+        }
+      }
+      const response = await fetchSub(subUrl);
       if (!response.ok) return json(res, 502, { error: `Subtitle HTTP ${response.status}` });
       const body = srtToVtt(await response.text());
       return text(res, 200, body, "text/vtt; charset=utf-8", { "Cache-Control": "private, max-age=300" });
