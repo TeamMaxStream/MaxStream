@@ -500,7 +500,10 @@ function parseNewTvMaster(master: string): {
     const line = rawLine.trim();
     if (/TYPE=AUDIO/i.test(line)) {
       const uri = line.match(/URI="([^"]+)"/i)?.[1] || "";
-      const hostMatch = uri.match(/^https?:\/\/([^/]+)\/files\//i);
+      // Audio URIs can be direct (https://s24.freecdn3.top/files/...) or
+      // nested behind a proxy host (.../s24.freecdn3.top/files/...). The
+      // hostname right before /files/ is the real CDN host.
+      const hostMatch = uri.match(/\/([^/"']+)\/files\//i);
       if (hostMatch && hostMatch[1] && !host) host = hostMatch[1];
       const idxMatch = uri.match(/\/a\/(\d+)\/\1\.m3u8/i);
       if (!idxMatch) continue;
@@ -911,6 +914,30 @@ export default async function handler(req: any, res: any) {
   const origin = `${protocol}://${req.headers.host}`;
 
   try {
+    if (action === "debugtv") {
+      const out: any = {};
+      const title = url.searchParams.get("title") || "Stranger Things";
+      const season = parseInt(url.searchParams.get("season") || "5", 10) || 5;
+      const episode = parseInt(url.searchParams.get("episode") || "1", 10) || 1;
+      try {
+        const found = await searchNewTv(title);
+        out.found = found;
+        const post = await newtvJson(`/newtv/post.php?id=${encodeURIComponent(found.id)}`);
+        out.post = {
+          title: post?.title,
+          status: post?.status,
+          seasons: Array.isArray(post?.season) ? post.season.length : -1,
+          episodes: Array.isArray(post?.episodes) ? post.episodes.length : -1,
+          first: Array.isArray(post?.episodes) ? post.episodes[0] : null,
+        };
+        out.episodeId = await resolveNewTvEpisode(post, season, episode);
+        const meta = await fetchNewTvMaster(out.episodeId);
+        out.meta = { host: meta.host, audios: meta.audios, subs: meta.subs.length };
+      } catch (error: any) {
+        out.error = String(error?.message || error);
+      }
+      return json(res, 200, out);
+    }
     if (action === "masterpage") {
       const id = (url.searchParams.get("id") || "").replace(/[^a-zA-Z0-9]/g, "");
       const ott = (url.searchParams.get("ott") || "nf").replace(/[^a-z]/g, "");
