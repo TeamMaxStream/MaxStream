@@ -181,7 +181,7 @@ cd desktop
 
 ## Version
 
-- **Current**: 1.8.0 (mobile `1.8.0+10`)
+- **Current**: 1.9.0 (mobile `1.9.0+11`)
 - **Minimum Flutter**: 3.8.0
 
 ## Contributing

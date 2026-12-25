@@ -1,5 +1,203 @@
 # Changelog
 
+## 1.9.0+11
+
+> [!NOTE]
+> MaxStream 1.9.0 is the release after 1.8.0. It adds the PrimeMirror (Net11) streaming server and new working extraction fallbacks for dead providers, rebuilds the web app as a React PWA with profiles and downloads, improves profile restore and account sync, and finishes a large set of desktop, phone, TV, player, download, web, and release fixes. The web app and MaxStreamWeb website are versioned 1.9.0 with this release. The full commit index for all 139 commits since `v1.8.0` is at the end of this section.
+
+### New server and playback sources
+
+- **PrimeMirror (Net11/NewTV) server** added to the API, Cloudflare worker, web app, and server lists, with NewTV search/post/player parsing, TV episode resolution, rebuilt HLS master/audio/video/subtitle endpoints, CDN host failover, token signing, and WebVTT subtitle conversion (`9d7bfdf`, `7dc7460`, `3ae9668`, `6bb827e`, `66d1a50`).
+- **Streaming provider fixes**: validated VidLink links and fall back when stale, restored the media relay, added Nimbus relay/header forwarding, added Moonflix HLS extraction and WebVTT subtitle fallback, added Chillx to mobile/TV, removed dead servers and cleaned server failure messages (`bc0690e`, `5a2daad`, `6d56b50`, `27239cc`, `cb2208c`, `59c39a0`, `a812089`, `ddf6782`, `20085ba`, `9ac415d`, `4c637cb`, `3cb77dd`, `b75412e`, `72d1488`, `b086584`, `61c3787`, `2d252aa`, `5be7a6a`, `6d2fc79`).
+- **Provider probing and timeout hardening**: bounded providers in the extractor chain, parallel preflight and fast discovery fallback, NetMirror timeout/candidate tuning, Yandex/Google proxy troubleshooting, and Net11 edge probes (`fabc00e`, `c48a973`, `2d2cecd`, `f3638dc`, `d6d2188`, `636dd9f`, `7d3d289`, `6c42282`, `ef62f6a`, `110afe5`, `1871365`, `214e788`, `be68e29`).
+- **Playing source fixes**: forwarded Nimbus referer and browser headers, sent `moviebox01` Referer for Nimbus, added Nimbus subtitles and auto next-server selection on desktop, added desktop NetMirror/MaxStream API extraction, stopped identifying headers to hakunaymatata CDN, and switched mobile failover to already-resolved servers first (`6d56b50`, `27239cc`, `fbbb9eb`, `908ea4d`, `97d0371`, `1734d9a`, `d84bc51`, `46019e7`).
+
+### Profiles, account and sync
+
+- **Profile restore after logout/login fixed**: signed-out profile initialization no longer creates a local "Profile 1"; cloud profiles are pulled after sign-in, stale local-only defaults are removed, and profile selection watches late cloud updates so created profiles and their watchlists return without restarting the app (`8f48367`, `68db284`).
+- **Sign-out and account fixes**: fixed sign-out crash from a null scaffold context, and added account sync/navigation fixes to the web app (`0e17bd1`, `00a2a98`).
+- **Web app profiles and kids**: added splash screen and profile picker, profile create/rename, kids genre filtering, and account-aware navigation (`92467ce`, `f5de340`, `7372184`).
+- **Web auth/linking**: linked web stream resolution to the maxstream-api backend and added the MaxStream API server entry with qualities and subtitles (`993006c`, `c1d0f81`).
+
+### Web app and website
+
+- **React + TypeScript + Vite web app** replaces the old Flutter web folder, with home hero, continue watching, TMDB rows, search, details, series/episode browsing, player failover, quality and subtitle selection, and progress saving (`4a23898`).
+- **Web app features**: see-more/pagination pages, streaming-providers row and trimmed home rows, PWA install, settings, history, status, about, player extras, release-notes markdown rendering, in-player server/episode controls, app download promo, genre browse, watch-online links, and improved auth/navigation (`c987eaa`, `7b50eb8`, `71e1118`, `55161cf`, `3044102`, `fcd28ff`, `00a2a98`).
+- **Web playback and splash**: 3D splash animation, Vercel/edge media relay and Nimbus endpoint, Cloudflare Pages/Vercel migration, web player routing, and stable PWA metadata/loading (`6209b2d`, `6d2fc79`, `b75412e`, `72d1488`, `c48a973`).
+- **MaxStreamWeb website** updated to 1.9.0 and its latest release/health views now point at the 1.9.0 release (`maxstream-web` repository).
+
+### Desktop app
+
+- **Desktop playback fixes**: bundling all JDK modules so installed Windows builds launch, fixing "Failed to run JVM", allowing same-version reinstall with monotonic installer versions, disabling broken ProGuard obfuscation, and fixing packaged Compose icon (`75f420c`, `19be05e`, `a39ebca`, `7b60908`).
+- **Desktop features**: seasons/episodes browser, next-episode preview and autoplay, native VidLink resolution before worker fallback, dead-stream recovery, trailer play/pause on Space, search UX and in-app update install, reliable scrollbars/volume/seek keys/per-server subtitles, downloads storage/settings/mini-player fixes, and keep-awake/control auto-hide fixes (`a0009d9`, `5626c2f`, `67b518e`, `db6bb0c`, `11552d8`, `18a79e9`, `b2cc679`, `5a3ffe2`, `3f45b07`, `b8260ae`, `76d959b`).
+- **Desktop trailers and theme**: yt-dlp helper and official trailer preference, correct title/direct URL/retry extraction, inline trailer rendering, swipe handoff with sound and TMDB lengths, theme/scale/sidebar matching, and trailer test hardening (`bdc7aca`, `34b01fa`, `69be869`, `7a30cfb`, `b8d4f00`, `6624d15`, `5abc9bb`, `f35bb9d`).
+- **Desktop release reliability**: handled rotating libmpv release assets, passed repository to desktop release uploads, and added desktop release asset repair workflow (`4e9bcc9`, `6ffe4b7`, `80849a3`).
+
+### Phone and Android TV
+
+- **Phone fixes**: removed dead servers, added parallel preflight/fast discovery fallback, fixed sign-out crash, cleaned server failure messages, fixed profile restore, and added 3D splash (`4c637cb`, `2d2cecd`, `f3638dc`, `0e17bd1`, `68db284`, `6209b2d`).
+- **Phone player/downloads UI**: modern continue-watching cards with info and kebab actions, landscape/tablet rotation handling, tap-to-show controls, in-player option lists, stream downloads, subtitle picker/downloads, series download chooser, downloads page with progress/cancel/retry, and release-notes markdown (`1b5e414`, `d965884`, `29a4075`, `1329015`, `e441fdf`, `eebf373`, `23719de`, `bde95c8`, `7a32be8`, `d415283`, `50b6a9b`, `5ab5ea0`, `c38c822`, `ea1a966`, `5629de9`, `27fcef6`, `55161cf`).
+- **Phone trailer WebView hardening**: ignore late WebView calls after player teardown, never call a trailer WebView after teardown, and keep each trailer page on its own player (`31fa3f1`, `ea1696b`, `530634d`).
+- **TV and Android build support**: added VidSpark/videasy.xyz WebView extraction on TV, aligned Gradle/AGP/Kotlin with Flutter 3.50, upgraded Gradle wrapper to 9.3.1, ported VidSparkExtractor into streamcore, and cleared analyzer/streamcore test compile errors (`93dab4e`, `2368d4f`, `ea60862`, `fc0d8d1`, `785ef68`).
+
+### Downloads, catalog and player
+
+- **Downloads**: stream folder downloads to disk, save video not just subtitles, hide actions for unreleased episodes, name subtitle downloads with language code, use Chrome download manager for web downloads, default to Downloads, and remove the custom save-folder option (`9a86585`, `0df1b68`, `ea1a966`, `c38c822`, `27fcef6`, `e6baded`, `8a60c75`).
+- **Download fixes**: fixed custom save folder, cancel display/progress updates, per-title playback memory, cancel/retry actions, and whole-season/pick-episode download options (`0df1b68`, `d415283`, `7a32be8`, `5629de9`).
+- **Coming Soon**: load more upcoming titles with pagination, load multiple pages on home, hide pagination controls, add year filter tabs, sort by release date, and show release dates on cards (`5b41e6d`, `9057bf1`, `90d657a`, `63f8cb2`, `c7bd860`, `e27fdcb`, `e276cbb`).
+- **Catalog/player polish**: removed Mark as Watched from details, added web video metadata/meta tags/sync retry/mark-watched work, updated library/account navigation, and refreshed server/quality/subtitle flows (`36778f8`, `50b6a9b`, `7b50eb8`).
+
+### Infrastructure, security and release
+
+- **Security**: passwordless TV pairing and verified update downloads (`a88bb4e`).
+- **CI/release**: updated GitHub Actions to Node 24 runtimes, extracted release notes and generated checksums before publish, added changelog release extraction for `X.Y.Z+NN` headings, and tracked/redeployed the maxstream-extractor worker (`a147ce6`, `ca3d216`, `9dce308`, `72ab0d3`).
+- **Version alignment**: phone `1.9.0+11`, TV `1.9.0` (versionCode 11), desktop `1.9.0`, webapp `1.9.0`, and MaxStreamWeb `1.9.0` (`pubspec.yaml`, TV/desktop Gradle, desktop `AppConfig`, `webapp/package.json`, `webapp/src/lib/version.ts`, MaxStreamWeb `lib/github.ts`).
+
+<details>
+<summary><strong>All commits since v1.8.0 (139 commits)</strong></summary>
+
+- `66d1a50` (2026-12-25) — Debug PrimeMirror TV flow and parse nested audio host
+- `6bb827e` (2026-12-25) — Speed up PrimeMirror host lookup and raise Net11 function timeout
+- `3ae9668` (2026-12-25) — Switch PrimeMirror extraction to NewTV API with CDN host fallback
+- `d6d2188` (2026-12-25) — Try Johannesburg region for Net11 API
+- `636dd9f` (2026-12-25) — Probe Yandex master from Vercel Edge
+- `8f48367` (2026-12-25) — Fix profile restore after login and clear stale default profile; try masterpage referrer
+- `7d3d289` (2026-12-25) — Add temporary page for fetching Net11 master
+- `6c42282` (2026-12-25) — Probe Yandex regional proxy hosts from Vercel
+- `ef62f6a` (2026-12-25) — Probe Yandex redirect with manual Referer
+- `110afe5` (2026-12-25) — Probe Yandex and Google Translate proxy routes for Net11
+- `1871365` (2026-12-25) — Try Mumbai region for Net11 API probes
+- `214e788` (2026-12-24) — Probe proxy options for Net11 API
+- `be68e29` (2026-12-24) — Temporary edge probe for Net11 API
+- `7dc7460` (2026-12-24) — Probe NetMirror newtv API endpoints
+- `9d7bfdf` (2026-12-24) — Add PrimeMirror (Net11) server with rebuilt HLS streams
+- `bc0690e` (2026-12-24) — Validate VidLink URLs and fall back when links are stale
+- `5a2daad` (2026-12-24) — Fix Nimbus relay, add working fallbacks for dead servers, restore media relay
+- `6d56b50` (2026-12-23) — Forward Nimbus detail Referer through relay
+- `27239cc` (2026-12-23) — Forward x-user and send browser headers in relay
+- `cb2208c` (2026-12-23) — Use default Node runtime for relay function
+- `faf3229` (2026-12-23) — Pin Node relay to US region for VixSrc and Nimbus
+- `59c39a0` (2026-12-23) — Add Vercel relay endpoint for providers blocked on Cloudflare
+- `a812089` (2026-12-23) — Add fallback WebVTT path for Moonflix subtitle tracks
+- `ddf6782` (2026-12-23) — Serve TV Moonflix streams directly and fall back when the proxy blocks
+- `20085ba` (2026-12-23) — Resolve NetMirror streams through Moonflix HLS API in worker and apps
+- `b75412e` (2026-12-22) — Route web media proxy through Vercel edge; update defaults and nimbus relay
+- `72d1488` (2026-12-22) — Migrate web to Cloudflare Pages; use Render media proxy and nimbus endpoint
+- `fabc00e` (2026-12-22) — Increase NetMirror timeouts and reduce candidates
+- `b086584` (2026-12-22) — Remove unavailable Videasy server from web
+- `c48a973` (2026-12-22) — Bound providers with timeout in extractor chain
+- `61c3787` (2026-12-22) — Point web app at working extractor worker
+- `68db284` (2026-12-22) — Fix profiles not restoring from cloud after sign-in
+- `9ac415d` (2026-12-22) — Add Chillx extractor to mobile and TV
+- `4c637cb` (2026-12-22) — Remove dead servers from mobile server list
+- `3cb77dd` (2026-12-22) — Show cleaner message on server failure
+- `0e17bd1` (2026-12-22) — Fix sign-out crash from null ScaffoldMessenger context
+- `f3638dc` (2026-12-22) — Format mobile server fallback code
+- `2d2cecd` (2026-12-22) — Use parallel preflight and fast discovery for mobile server fallback; ignore generated Flutter files
+- `6209b2d` (2026-12-21) — Add 3D animation to splash screen
+- `92467ce` (2026-12-21) — Add splash screen and profile picker to webapp
+- `f5de340` (2026-12-21) — Add profile create and rename in webapp
+- `3044102` (2026-12-21) — Add genre browse page to webapp
+- `7372184` (2026-12-21) — Implement kids genre filtering in webapp
+- `fcd28ff` (2026-12-21) — Add watch online web link in apps
+- `5b41e6d` (2026-12-21) — Load more upcoming items with pagination for Coming Soon
+- `9057bf1` (2026-12-21) — Hide pagination controls for Coming Soon list
+- `90d657a` (2026-12-21) — Load multiple pages for Coming Soon list
+- `63f8cb2` (2026-12-21) — Add year filter tabs to Coming Soon see more page
+- `c7bd860` (2026-12-21) — Sort Coming Soon titles by release date
+- `e27fdcb` (2026-12-21) — Show release date on upcoming title cards
+- `e276cbb` (2026-12-21) — Load more Coming Soon titles on home
+- `d415283` (2026-12-21) — Fix downloads page cancel display and keep download progress updating
+- `7a32be8` (2026-12-21) — Add per-title playback memory and cancel/retry actions on Downloads page
+- `8a60c75` (2026-12-21) — Revert "Remux downloaded MP4s to fast-start and default downloads to H.264 for Windows seeking"
+- `0ebf8b5` (2026-12-21) — Remux downloaded MP4s to fast-start and default downloads to H.264 for Windows seeking
+- `e6baded` (2026-12-21) — Remove custom save folder option; use default Downloads
+- `9a86585` (2026-12-21) — Stream folder downloads to disk instead of buffering whole video
+- `0df1b68` (2026-12-21) — Fix video downloads when a custom save folder is chosen
+- `bde95c8` (2026-12-21) — Add downloads page with progress tracking
+- `f84e9ac` (2026-12-21) — Add optional save folder picker for downloads
+- `36778f8` (2026-12-21) — Remove mark as watched button from details screen
+- `50b6a9b` (2026-12-21) — Add subtitle picker to player download, season download cancel/progress, code splitting, meta tags, sync retry, mark watched
+- `5ab5ea0` (2026-12-21) — Add subtitle picker to download dialog
+- `c38c822` (2026-12-21) — Name subtitle downloads with language code for auto-attach in media players
+- `ea1a966` (2026-12-21) — Fix downloads to save video not just subtitles, hide actions for unreleased episodes, remove series header download icon
+- `5629de9` (2026-12-21) — Add series header download chooser with whole-season and pick-episodes options
+- `27fcef6` (2026-12-21) — Use Chrome download manager for video and subtitles, add movie and series download dialog
+- `29a4075` (2026-12-20) — Use in-player option lists for playback menus and add stream downloads to device Downloads
+- `1329015` (2026-12-20) — Rotate player content inside the stage so fullscreen works on tablets
+- `e441fdf` (2026-12-20) — Keep tablets in landscape mode until Portrait is chosen
+- `eebf373` (2026-12-20) — Keep landscape layout on tablets when the device turns upright
+- `23719de` (2026-12-20) — Start sideways on all touch devices and fix tap-to-show controls
+- `55161cf` (2026-12-20) — Render release notes markdown and move player controls, servers and episodes inside the player
+- `7b50eb8` (2026-12-20) — Add PWA install, settings, history, status, about pages and player extras
+- `71e1118` (2026-12-20) — Add app download promo linking to maxstream.top on watch site
+- `c1d0f81` (2026-12-20) — Add MaxStream API to web app server list with qualities and subtitles
+- `993006c` (2026-12-19) — Link web app stream resolution to maxstream-api backend
+- `c987eaa` (2026-12-19) — Add see-more pagination pages, streaming providers row, and trim home rows
+- `00a2a98` (2026-12-19) — Add account sync and navigation fixes to web app
+- `6d2fc79` (2026-12-19) — Route web playback media through Vercel relay and add Nimbus endpoint
+- `2d252aa` (2026-12-18) — Add Nimbus client token and media proxy logging to worker
+- `5be7a6a` (2026-12-18) — Add Vercel edge relay for Nimbus media CDN
+- `4a23898` (2026-12-18) — Add TypeScript React web app and remove old Flutter web folder
+- `a36fd86` (2026-12-18) — Add NetMirror domain failover and Nimbus provider on mobile web
+- `c171bfa` (2026-12-18) — Use moviebox01 Referer for NetMirror CDN playback
+- `41b2f26` (2026-12-18) — Ignore generated plugin .gradle directories
+- `34b01fa` (2026-12-17) — Fix desktop trailer: correct title, direct URL extraction with client fallback, retry
+- `5626c2f` (2026-12-17) — Fix desktop failover, next-episode autoplay and dialog auto-dismiss
+- `908ea4d` (2026-12-16) — Add language field to SubtitleOption for Nimbus subtitles on Android
+- `6a2230c` (2026-12-16) — Fix desktop next-episode autoplay and play-next dialog
+- `97d0371` (2026-12-16) — feat: Nimbus subtitles via download captions; desktop auto-pick next server with spinner
+- `fbbb9eb` (2026-12-16) — fix: send moviebox01 Referer for Nimbus streams so the CDN accepts them
+- `6a0de4a` (2026-12-16) — feat: add Nimbus stream provider for movies and series
+- `bdc7aca` (2026-12-16) — fix(desktop): add yt-dlp helper for trailers and prefer official trailers
+- `b8d4f00` (2026-12-16) — feat(desktop): match reference theme, scale, and sidebar layout
+- `80d7706` (2026-12-06) — chore: point the website links at www.maxstream.top
+- `db6bb0c` (2026-12-05) — fix(desktop): recover from dead streams, play trailers, and pause on Space
+- `67b518e` (2026-12-05) — fix(desktop): resolve VidLink natively before falling back to the worker proxy
+- `d84bc51` (2026-12-05) — fix(extractor-worker): stop sending identifying headers to the hakunaymatata CDN
+- `7b60908` (2026-12-05) — fix(desktop): use packaged Compose icon so the app can start
+- `46019e7` (2026-12-05) — fix(mobile): switch to already-resolved servers first during playback failover
+- `fc0d8d1` (2026-11-30) — feat(stream-extractor): port VidSparkExtractor from Android for vidspark.to/videasy.xyz support
+- `a39ebca` (2026-11-30) — fix(desktop): disable ProGuard obfuscation that broke installed app launch
+- `75f420c` (2026-11-30) — fix(desktop): bundle every JDK module so the installed app launches on all Windows machines
+- `19be05e` (2026-11-30) — fix(desktop): allow same-version reinstall and fix "Failed to run JVM"
+- `b2cc679` (2026-11-29) — Fix desktop app: JVM modules, downloads storage, settings, trailers, mini player
+- `d965884` (2026-11-26) — fix(mobile): tidy continue watching card layout
+- `1b5e414` (2026-11-25) — feat(mobile): modern continue watching cards with info and kebab actions
+- `5a3ffe2` (2026-11-22) — fix(desktop): windows keep-awake, control auto-hide, subtitles, volume
+- `3f45b07` (2026-11-22) — fix(desktop): app icon, volume mapping, seasons/episodes scrollbars
+- `93dab4e` (2026-11-22) — feat(tv): add VidSpark/videasy.xyz WebView stream extraction
+- `b8260ae` (2026-11-22) — fix(desktop): make scrollbar dragging scroll content in grids and columns
+- `a0009d9` (2026-11-21) — feat(desktop): add seasons/episodes browser, next-episode preview, and autoplay to player
+- `0b39bb3` (2026-11-20) — fix(worker): add NetMirror and signed VidLink extraction
+- `31fa3f1` (2026-11-14) — fix(mobile): ignore late WebView calls after player teardown
+- `ea1696b` (2026-11-14) — fix(mobile): never call a trailer WebView after teardown
+- `ca3d216` (2026-11-14) — fix(ci): publish changelog notes and generate checksums before release
+- `530634b` (2026-11-14) — fix(mobile): keep each trailer page on its own player
+- `a147ce6` (2026-11-14) — chore(ci): update GitHub Actions to Node 24 runtimes
+- `2368d4f` (2026-11-14) — fix(android): align Gradle, AGP, and Kotlin with Flutter 3.50
+- `ea60862` (2026-11-14) — fix(android): upgrade Gradle wrapper to 9.3.1
+- `11552d8` (2026-11-14) — fix: desktop search UX and in-app update install
+- `72ab0d3` (2026-11-11) — Modify custom funding link
+- `18a79e9` (2026-11-11) — feat(desktop): working scrollbars, reliable volume, seek keys, per-server subtitles
+- `9dce308` (2026-11-09) — chore: track and redeploy the maxstream-extractor worker
+- `1734d9a` (2026-11-09) — feat(desktop): add NetMirror and MaxStream API extraction
+- `76d959b` (2026-11-09) — fix(desktop): theme-aware scrollbars and keep window placement on navigation
+- `7a30cfb` (2026-11-06) — fix: hand trailers off on swipe, start with sound, use TMDb lengths
+- `69be869` (2026-11-05) — fix: render trailers inline and make mute and scrubbing reliable
+- `5abc9bb` (2026-11-05) — test: make trailers suites hermetic with a TMDB key override
+- `f35bb9d` (2026-11-05) — test: clear analyzer lints in trailers feed test
+- `6624d15` (2026-11-05) — feat: add TikTok-style trailers feed to recommendations
+- `926ce0f` (2026-11-05) — docs: clarify TMDb key handling on buildUri
+- `ae77be6` (2026-11-05) — test: stop requiring a TMDb key to build request URIs
+- `785ef68` (2026-11-05) — fix: clear analyzer lints and streamcore test compile errors
+- `a88bb4e` (2026-11-05) — fix(security): passwordless TV pairing and verified update downloads
+- `6ffe4b7` (2026-10-26) — ci: pass repository to desktop release upload
+- `80849a3` (2026-10-26) — ci: add desktop release asset repair workflow
+- `4e9bcc9` (2026-10-26) — fix(desktop): handle rotating libmpv release assets
+
+</details>
+
 ## 1.8.0+10
 
 > [!NOTE]

@@ -9,7 +9,7 @@ package com.maxstream.app.core
 object AppConfig {
     // Keep in sync with build.gradle.kts (version + nativeDistributions.packageVersion).
     // All three apps share this product version and GitHub release tag.
-    const val APP_VERSION = "1.8.0"
+    const val APP_VERSION = "1.9.0"
 
     // TMDB key is generated at build time from -PTMDB_API_KEY / TMDB_API_KEY.
     const val TMDB_API_KEY = BuildSecrets.TMDB_API_KEY

@@ -16,7 +16,7 @@ group = "com.maxstream"
 // Shared product version across the phone, TV, and desktop apps. Keep the tag,
 // pubspec.yaml, android/tvapp/build.gradle.kts, and AppConfig.APP_VERSION in
 // sync; the release job in .github/workflows/build.yml enforces it.
-version = "1.8.0"
+version = "1.9.0"
 
 // A rebuild must be installable over the previous one even when the product
 // version did not change (e.g. re-publishing the same release after a fix).
@@ -403,7 +403,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "MaxStream"
             // Must be MAJOR>0 for the macOS Dmg packager (0.1.0 is rejected).
-            packageVersion = "1.8.0"
+            packageVersion = "1.9.0"
             description = "MaxStream for Windows — desktop catalog & playback client"
             vendor = "MaxStream"
             // Ship the whole JDK module set instead of a hand-maintained list.
@@ -430,8 +430,8 @@ compose.desktop {
                 // so a rebuild with an unchanged app version replaces the
                 // previous installation instead of being rejected as "the same
                 // version". The app version shown in the UI is unaffected.
-                msiPackageVersion = installerPackageVersion(packageVersion ?: "1.8.0")
-                exePackageVersion = installerPackageVersion(packageVersion ?: "1.8.0")
+                msiPackageVersion = installerPackageVersion(packageVersion ?: "1.9.0")
+                exePackageVersion = installerPackageVersion(packageVersion ?: "1.9.0")
                 // Start Menu + Desktop/launch shortcuts so the app is easy to find.
                 menu = true
                 shortcut = true
