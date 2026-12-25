@@ -668,6 +668,33 @@ export default async function handler(req: any, res: any) {
         const r = await fetch("https://tv-imgcdn-kim.translate.goog/newtv/post.php?id=70131314&_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en");
         return { status: r.status, body: (await r.text()).slice(0, 200) };
       });
+      const tr = (u: string) => `https://tv-imgcdn-kim.translate.goog${u}${u.includes("?") ? "&" : "?"}_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en`;
+      const yx = (u: string) => `https://translate.yandex.com/translate?url=${encodeURIComponent(u)}&lang=en`;
+      const yxHeaders = { "User-Agent": appUa, Referer: "https://net89.cc/" };
+      await probe("translate_search", async () => {
+        const r = await fetch(tr("/newtv/search.php?s=Inception"));
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("translate_episodes", async () => {
+        const r = await fetch(tr("/newtv/episodes.php?id=80077209&series=80057281&page=1"));
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("yandex_search", async () => {
+        const r = await fetch(yx("https://tv.imgcdn.kim/newtv/search.php?s=Inception"), { headers: yxHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("yandex_post", async () => {
+        const r = await fetch(yx("https://tv.imgcdn.kim/newtv/post.php?id=80057281"), { headers: yxHeaders });
+        return { status: r.status, body: (await r.text()).slice(0, 200) };
+      });
+      await probe("yandex_master", async () => {
+        const r = await fetch(yx("https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8"), { headers: yxHeaders });
+        return { status: r.status, ct: r.headers.get("content-type"), body: (await r.text()).slice(0, 260) };
+      });
+      await probe("yandex_ep_master", async () => {
+        const r = await fetch(yx("https://tv.imgcdn.kim/newtv/hls/nf/80077368.m3u8"), { headers: yxHeaders });
+        return { status: r.status, ct: r.headers.get("content-type"), body: (await r.text()).slice(0, 260) };
+      });
       return json(res, 200, out);
     }
 
