@@ -688,12 +688,24 @@ export default async function handler(req: any, res: any) {
         return { status: r.status, body: (await r.text()).slice(0, 200) };
       });
       await probe("yandex_master", async () => {
-        const r = await fetch(yx("https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8"), { headers: yxHeaders });
-        return { status: r.status, ct: r.headers.get("content-type"), body: (await r.text()).slice(0, 260) };
+        const u = yx("https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8");
+        const r1 = await fetch(u, { headers: yxHeaders, redirect: "manual" });
+        const loc = r1.headers.get("location") || "";
+        const r2 = loc ? await fetch(loc, { headers: yxHeaders }) : null;
+        return {
+          s1: r1.status,
+          loc: loc.slice(0, 180),
+          s2: r2?.status,
+          ct2: r2?.headers.get("content-type"),
+          body2: r2 ? (await r2.text()).slice(0, 320) : "",
+        };
       });
       await probe("yandex_ep_master", async () => {
-        const r = await fetch(yx("https://tv.imgcdn.kim/newtv/hls/nf/80077368.m3u8"), { headers: yxHeaders });
-        return { status: r.status, ct: r.headers.get("content-type"), body: (await r.text()).slice(0, 260) };
+        const u = yx("https://tv.imgcdn.kim/newtv/hls/nf/80077368.m3u8");
+        const r1 = await fetch(u, { headers: yxHeaders, redirect: "manual" });
+        const loc = r1.headers.get("location") || "";
+        const r2 = loc ? await fetch(loc, { headers: yxHeaders }) : null;
+        return { s1: r1.status, loc: loc.slice(0, 180), s2: r2?.status, ct2: r2?.headers.get("content-type"), body2: r2 ? (await r2.text()).slice(0, 240) : "" };
       });
       return json(res, 200, out);
     }
