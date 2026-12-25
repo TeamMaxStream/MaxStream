@@ -370,7 +370,7 @@ async function newtvJson(path: string): Promise<any> {
   const target = `${NEWTV_BASE}${path}`;
   // Direct first: works on machines/IPs that are not blocked.
   try {
-    const r = await fetch(target, { headers: newtvHeaders(), signal: AbortSignal.timeout(12000) });
+    const r = await fetch(target, { headers: newtvHeaders(), signal: AbortSignal.timeout(6000) });
     if (r.ok) {
       const text = await r.text();
       if (!text.includes("Missing OTT") && !text.includes("Page Not Found")) return parseJsonLoose(text);
@@ -382,7 +382,7 @@ async function newtvJson(path: string): Promise<any> {
     const gUrl = `https://tv-imgcdn-kim.translate.goog${path}${sep}_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en`;
     const r = await fetch(gUrl, {
       headers: { "User-Agent": UA_DESKTOP, Accept: "application/json, text/plain, */*" },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(10000),
     });
     if (r.ok) {
       const text = await r.text();
@@ -394,7 +394,7 @@ async function newtvJson(path: string): Promise<any> {
     const yUrl = `https://translate.yandex.com/translate?url=${encodeURIComponent(target)}&lang=en`;
     const r = await fetch(yUrl, {
       headers: { "User-Agent": NEWTV_UA, Referer: NEWTV_REFERER },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(10000),
     });
     if (r.ok) {
       const text = await r.text();
@@ -468,13 +468,22 @@ async function resolveNewTvEpisode(
   if (direct && epSeason) return direct;
 
   // Other seasons need episodes.php, which requires the Ott header.
-  for (let page = 1; page <= 8; page++) {
-    const data = await newtvJson(
-      `/newtv/episodes.php?id=${encodeURIComponent(target.id)}&page=${page}`
-    );
+  // Some proxies strip that header, so fail with a clear error instead of
+  // retrying every page for a long time.
+  let page = 1;
+  while (page <= 8) {
+    let data: any;
+    try {
+      data = await newtvJson(
+        `/newtv/episodes.php?id=${encodeURIComponent(target.id)}&page=${page}`
+      );
+    } catch {
+      throw new Error(`PrimeMirror cannot load season ${season} episodes right now`);
+    }
     const id = findEp(data?.episodes);
     if (id) return id;
     if (!data?.nextPageShow) break;
+    page++;
   }
   throw new Error(`PrimeMirror has no episode S${season}E${episode}`);
 }
@@ -537,19 +546,59 @@ async function discoverNewTvSource(id: string): Promise<{
   subs: SubTrack[];
 }> {
   // Try the known CDN hosts in parallel. The real host serves the audio
-  // playlist for this content id; other hosts answer 404.
-  const found = await Promise.all(
-    NEWTV_HOSTS.map(async (host) => {
-      const body = await probeCdnText(
+  // playlist for this content id; other hosts answer 404. Use Promise.any
+  // so one slow/dead host cannot delay the whole request.
+  const controllers: AbortController[] = [];
+  const tryHost = async (host: string): Promise<string> => {
+    const controller = new AbortController();
+    controllers.push(controller);
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const r = await fetch(
         `https://${host}/files/${encodeURIComponent(id)}/a/0/0.m3u8`,
-        7000
+        {
+          headers: { "User-Agent": NEWTV_UA, Referer: NEWTV_REFERER, Accept: "*/*" },
+          signal: controller.signal,
+        }
       );
-      return body ? { host, body } : null;
-    })
-  );
-  const hit = found.find((x) => x);
-  if (!hit) throw new Error("PrimeMirror could not locate the CDN host");
-  const host = hit.host;
+      if (!r.ok) throw new Error("missing");
+      const body = await r.text();
+      if (!body.includes("#EXTM3U")) throw new Error("not a playlist");
+      return host;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let host = "";
+  try {
+    host = await new Promise<string>((resolve, reject) => {
+      let pending = NEWTV_HOSTS.length;
+      let settled = false;
+      for (const candidate of NEWTV_HOSTS) {
+        tryHost(candidate)
+          .then((h) => {
+            if (settled) return;
+            settled = true;
+            resolve(h);
+          })
+          .catch(() => {
+            pending--;
+            if (pending === 0 && !settled) {
+              settled = true;
+              reject(new Error("no host"));
+            }
+          });
+      }
+    });
+  } catch {
+    throw new Error("PrimeMirror could not locate the CDN host");
+  } finally {
+    for (const c of controllers) {
+      try {
+        c.abort();
+      } catch {}
+    }
+  }
 
   const tracks: AudioTrack[] = [{ i: 0, code: "und", name: "Audio 1" }];
   const more = await Promise.all(

@@ -9,6 +9,10 @@
     "api/relay-node.ts": {
       "memory": 1024,
       "maxDuration": 60
+    },
+    "api/net11.ts": {
+      "memory": 1024,
+      "maxDuration": 60
     }
   },
   "rewrites": [
