@@ -26,5 +26,19 @@ export default async function handler(): Promise<Response> {
   await probe("master_nf", "https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8", { ...h, Accept: "*/*" });
   await probe("master_pv", "https://tv.imgcdn.kim/newtv/hls/pv/0HBUB1JMA08CJWY8V76RCRPTSP.m3u8", { ...h, Accept: "*/*" });
   await probe("http_search", "http://tv.imgcdn.kim/newtv/search.php?s=Inception", h);
+  const yxTarget = encodeURIComponent("https://tv.imgcdn.kim/newtv/hls/nf/70131314.m3u8");
+  try {
+    const r1 = await fetch(`https://translate.yandex.com/translate?url=${yxTarget}&lang=en`, {
+      headers: { "User-Agent": APP_UA, Referer: "https://net89.cc/" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(12000),
+    });
+    const loc = r1.headers.get("location") || "";
+    const r2 = loc ? await fetch(loc, { headers: { "User-Agent": APP_UA, Referer: "https://net89.cc/" }, signal: AbortSignal.timeout(12000) }) : null;
+    const b2 = r2 ? await r2.text() : "";
+    out["yandex_master"] = { s1: r1.status, loc: loc.slice(0, 120), s2: r2?.status, ct2: r2?.headers.get("content-type"), body2: b2.slice(0, 160).replace(/\s+/g, " ") };
+  } catch (e: any) {
+    out["yandex_master"] = { err: String(e?.message || e).slice(0, 120) };
+  }
   return new Response(JSON.stringify(out, null, 2), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
