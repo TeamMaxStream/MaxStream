@@ -71,19 +71,32 @@ class ProfileService {
   // ── CRUD ───────────────────────────────────────────────────────────
 
   static Future<List<Profile>> getProfiles() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return [];
     final local = await _loadLocal();
     if (local.isNotEmpty) return local;
     // Local is empty: try to restore from cloud before creating a new
     // default profile. Otherwise sign-in on a new device (or after sign-out)
     // would mint a fresh default profile and overwrite the cloud list.
-    await pullFromCloud();
-    final afterCloud = await _loadLocal();
-    if (afterCloud.isNotEmpty) return afterCloud;
-    // First run: create default profile
-    return _createDefaultProfile();
+    // Retry briefly: right after sign-in the RTDB auth token can still be
+    // settling, and a failed read must not look like an empty account.
+    var pulled = false;
+    for (var attempt = 0; attempt < 4; attempt++) {
+      pulled = await pullFromCloud();
+      final afterCloud = await _loadLocal();
+      if (afterCloud.isNotEmpty) return afterCloud;
+      if (pulled) break;
+      await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+    }
+    // Only push a new default profile when the cloud read actually succeeded
+    // (or there is no signed-in user to overwrite). A failed read creates a
+    // local placeholder that must not replace the account's cloud profiles.
+    return _createDefaultProfile(pushToCloud: pulled);
   }
 
-  static Future<List<Profile>> _createDefaultProfile() async {
+  static Future<List<Profile>> _createDefaultProfile({
+    bool pushToCloud = true,
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
     final defaultProfile = Profile(
       id: Profile.generateId(),
@@ -92,7 +105,7 @@ class ProfileService {
       createdAt: DateTime.now(),
     );
     await _saveLocal([defaultProfile]);
-    await _pushToCloud([defaultProfile]);
+    if (pushToCloud) await _pushToCloud([defaultProfile]);
     return [defaultProfile];
   }
 
@@ -192,27 +205,36 @@ class ProfileService {
 
   /// Pull profiles from Firebase RTDB and merge with local.
   /// Called on app start so TV picks up profiles created on phone.
-  static Future<void> pullFromCloud() async {
+  /// Returns true when the cloud read succeeded (even if the account has no
+  /// profiles yet), false when it failed or the user is signed out.
+  static Future<bool> pullFromCloud() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+    if (uid == null) return false;
 
     try {
       final snapshot = await _profilesRef(uid).get();
-      if (!snapshot.exists || snapshot.value == null) return;
+      if (!snapshot.exists || snapshot.value == null) return true;
 
       final data = Map<String, dynamic>.from(snapshot.value as Map);
       final cloudProfiles = data.values
           .map((e) => Profile.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
-      if (cloudProfiles.isEmpty) return;
+      if (cloudProfiles.isEmpty) return true;
 
       final local = await _loadLocal();
+      final cloudIds = cloudProfiles.map((p) => p.id).toSet();
       final localIds = local.map((p) => p.id).toSet();
 
       // Merge: cloud entries not in local are added; existing entries keep
       // local version (local is source of truth for name/avatar edits).
-      final merged = [...local];
+      // Drop a local-only auto-created placeholder ("Profile 1") when the
+      // account already has real cloud profiles. Older builds created this
+      // placeholder while signed out and then hid the account's profiles.
+      final merged = local.where((p) {
+        if (cloudIds.contains(p.id)) return true;
+        return !(_looksLikeAutoDefault(p) && cloudProfiles.isNotEmpty);
+      }).toList();
       for (final cp in cloudProfiles) {
         if (!localIds.contains(cp.id)) {
           merged.add(cp);
@@ -220,9 +242,20 @@ class ProfileService {
       }
 
       await _saveLocal(merged);
+      return true;
     } catch (e) {
       debugPrint('ProfileService: cloud pull failed: $e');
+      return false;
     }
+  }
+
+  static bool _looksLikeAutoDefault(Profile profile) {
+    const fallback = ProfileAvatar();
+    return profile.name.trim() == 'Profile 1' &&
+        !profile.isKids &&
+        profile.pinHash == null &&
+        profile.avatar.colorIndex == fallback.colorIndex &&
+        profile.avatar.iconCodePoint == fallback.iconCodePoint;
   }
 
   // ── Helpers ────────────────────────────────────────────────────────

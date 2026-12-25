@@ -577,11 +577,11 @@ export default async function handler(req: any, res: any) {
       const id = (url.searchParams.get("id") || "").replace(/[^a-zA-Z0-9]/g, "");
       const ott = (url.searchParams.get("ott") || "nf").replace(/[^a-z]/g, "");
       const target = `https://tv.imgcdn.kim/newtv/hls/${ott}/${id}.m3u8`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>master</title></head><body><pre id="out">loading</pre><script>
-fetch(${JSON.stringify(target)}, { cache: "no-store" })
-  .then(r => r.text())
-  .then(t => { document.getElementById("out").textContent = t; const d = document.createElement("div"); d.id = "done"; document.body.appendChild(d); })
-  .catch(e => { document.getElementById("out").textContent = "ERR " + e; const d = document.createElement("div"); d.id = "done"; document.body.appendChild(d); });
+      const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="unsafe-url"><title>master</title></head><body><pre id="out">loading</pre><script>
+const done = () => { const d = document.createElement("div"); d.id = "done"; document.body.appendChild(d); };
+fetch(${JSON.stringify(target)}, { cache: "no-store", referrer: "https://net89.cc/", referrerPolicy: "unsafe-url" })
+  .then(r => r.text().then(t => { document.getElementById("out").textContent = r.status + " " + t; done(); }))
+  .catch(e => { document.getElementById("out").textContent = "ERR " + e; done(); });
 </script></body></html>`;
       return text(res, 200, html, "text/html; charset=utf-8", { "Cache-Control": "no-store" });
     }

@@ -15,6 +15,7 @@ class ProfileScope {
   static Profile? _activeProfile;
   static List<Profile> _profiles = [];
   static bool _initialized = false;
+  static String? _initializedUid;
 
   /// Shared in-flight initialization, so concurrent callers all await the SAME
   /// future instead of the first one returning early while later ones see a
@@ -73,7 +74,21 @@ class ProfileScope {
   ///
   /// Safe to call any number of times and from anywhere: every caller awaits
   /// the same future. Prefer this over [initialize] for new call sites.
-  static Future<void> ensureInitialized() => _initFuture ??= initialize();
+  static Future<void> ensureInitialized() {
+    final uid = _firebaseUid;
+    // Signed out: do not create a local default profile. ProfileSelectScreen
+    // and CloudSyncBootstrap call this while the sign-in screen is open; a
+    // placeholder created there would hide the account's cloud profiles when
+    // the user signs back in.
+    if (uid == null) return Future<void>.value();
+    if (_initFuture != null && _initialized && _initializedUid == uid) {
+      return _initFuture!;
+    }
+    _initialized = false;
+    _initializedUid = uid;
+    _initFuture = initialize();
+    return _initFuture!;
+  }
 
   /// Call once at app start to restore the last-active profile.
   ///
@@ -87,7 +102,17 @@ class ProfileScope {
   /// re-read under the correct key.
   static Future<void> initialize() async {
     if (_initialized) return;
+    final uid = _firebaseUid;
+    if (uid == null) {
+      _profiles = [];
+      _activeProfile = null;
+      _initializedUid = null;
+      profiles.value = [];
+      activeProfile.value = null;
+      return;
+    }
     _initialized = true;
+    _initializedUid = uid;
 
     try {
       // ── Phase 1: local only, must stay fast ──────────────────────────
@@ -188,6 +213,7 @@ class ProfileScope {
     _activeProfile = null;
     _profiles = [];
     _initialized = false;
+    _initializedUid = null;
     // Drop the memoized future so the next sign-in re-runs initialization
     // instead of awaiting the previous session's completed future.
     _initFuture = null;

@@ -48,14 +48,24 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
   @override
   void initState() {
     super.initState();
+    ProfileScope.profiles.addListener(_onProfilesUpdated);
     _loadProfiles();
     _loadHeroContent();
   }
 
   @override
   void dispose() {
+    ProfileScope.profiles.removeListener(_onProfilesUpdated);
     _heroTimer?.cancel();
     super.dispose();
+  }
+
+  void _onProfilesUpdated() {
+    if (!mounted) return;
+    setState(() {
+      _profiles = ProfileScope.profiles.value;
+      _isLoading = false;
+    });
   }
 
   Future<void> _loadProfiles() async {

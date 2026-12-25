@@ -34,7 +34,16 @@ class _CloudSyncBootstrapState extends State<CloudSyncBootstrap> {
         _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
           if (user != null) {
             CloudSyncService.stopListening();
-            CloudSyncService.startListening();
+            // Wait for the new user's profiles and active profile before
+            // subscribing. Otherwise listeners start under the Firebase UID
+            // fallback and write/read the wrong per-profile nodes.
+            unawaited(
+              ProfileScope.ensureInitialized().then((_) {
+                if (!mounted) return;
+                if (FirebaseAuth.instance.currentUser?.uid != user.uid) return;
+                CloudSyncService.startListening();
+              }),
+            );
           } else {
             CloudSyncService.stopListening();
           }
@@ -42,9 +51,16 @@ class _CloudSyncBootstrapState extends State<CloudSyncBootstrap> {
         // The cached user may already be set, in which case authStateChanges will
         // not emit again — start sync now rather than waiting for a sign-in event
         // that already happened before this listener was attached.
-        if (FirebaseAuth.instance.currentUser != null) {
+        final current = FirebaseAuth.instance.currentUser;
+        if (current != null) {
           CloudSyncService.stopListening();
-          CloudSyncService.startListening();
+          unawaited(
+            ProfileScope.ensureInitialized().then((_) {
+              if (!mounted) return;
+              if (FirebaseAuth.instance.currentUser?.uid != current.uid) return;
+              CloudSyncService.startListening();
+            }),
+          );
         }
       }),
     );
