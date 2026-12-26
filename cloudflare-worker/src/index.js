@@ -168,7 +168,12 @@ export default {
       primemirror: () => this.extractPrimeMirror(tmdbId, isMovie, season, episode, title),
       net11: () => this.extractPrimeMirror(tmdbId, isMovie, season, episode, title),
       moonflix: () => this.extractMoonflix(tmdbId, isMovie, season, episode),
-      nimbus: () => this.extractNimbus(title, isMovie, season, episode),
+      moviebox: () => this.extractMovieBoxMobile(title, isMovie, season, episode),
+      nimbus: async () => {
+        try { return await this.extractMovieBoxMobile(title, isMovie, season, episode); }
+        catch (e) { console.log(`MovieBox mobile failed: ${e.message}; falling back to web BFF`); }
+        return this.extractNimbus(title, isMovie, season, episode);
+      },
       vixsrc: () => this.extractVixSrc(tmdbId, isMovie, season, episode),
       vidlink: () => this.extractVidLink(tmdbId, isMovie, season, episode),
       "2embed": () => this.extract2Embed(tmdbId, isMovie, season, episode),
@@ -908,6 +913,216 @@ export default {
       source: "Nimbus",
       type: this.mediaKind(chosen.url),
       referer: `${NIMBUS_SITE}/`,
+      qualities: options,
+      subtitles,
+    };
+  },
+
+  // === MovieBox Mobile V3 Extractor ===
+  // Uses the mobile API (HMAC-signed) to get real streams instead of the
+  // web BFF which only returns trailers/ads.
+  async extractMovieBoxMobile(title, isMovie, season, episode) {
+    const SECRET_KEY_B64 = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O";
+    const MOBILE_HOSTS = ["api3-8.aoneroom.com", "api3.aoneroom.com"];
+    const CLIENT_INFO = JSON.stringify({
+      package_name: "com.community.oneroom",
+      version_name: "1.0.0",
+      version_code: 1,
+      os: "android",
+      os_version: "13",
+      install_ch: "ps",
+      device_id: "maxstream",
+      install_store: "ps",
+      gaid: "00000000-0000-0000-0000-000000000000",
+      brand: "google",
+      model: "Pixel",
+      system_language: "en",
+      net: "NETWORK_WIFI",
+      region: "US",
+      timezone: "America/New_York",
+      sp_code: "40401",
+      "X-Play-Mode": "2",
+    });
+    const MOBILE_UA = "com.community.oneroom/1.0.0 (Linux; U; Android 13; en_US; Pixel; Build/TP1A.220624.014; Cronet/135.0.7012.3)";
+
+    function b64Decode(value) {
+      const padding = (4 - (value.length % 4)) % 4;
+      const padded = value + "=".repeat(padding);
+      const binary = atob(padded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+    function b64Encode(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary);
+    }
+    async function hmacMd5(keyBytes, message) {
+      const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "MD5" }, false, ["sign"]);
+      return crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+    }
+    async function generateClientToken(ts) {
+      const reversed = String(ts).split("").reverse().join("");
+      const hash = md5Hex(reversed);
+      return `${ts},${hash}`;
+    }
+    function sortedQueryString(url) {
+      const u = new URL(url);
+      const params = [...u.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
+      return params.map(([k, v]) => `${k}=${v}`).join("&");
+    }
+    async function generateSignature(method, accept, contentType, url, body, ts) {
+      const u = new URL(url);
+      const path = u.pathname;
+      const query = sortedQueryString(url);
+      const canonicalUrl = query ? `${path}?${query}` : path;
+      let bodyHash = "";
+      let bodyLength = "";
+      if (body !== null) {
+        const bodyBytes = new TextEncoder().encode(body);
+        const truncated = bodyBytes.slice(0, 102400);
+        bodyHash = md5Hex(new TextDecoder().decode(truncated));
+        bodyLength = String(bodyBytes.length);
+      }
+      const canonical = [method.toUpperCase(), accept, contentType, bodyLength, ts, bodyHash, canonicalUrl].join("\n");
+      const secretBytes = b64Decode(SECRET_KEY_B64);
+      const mac = await hmacMd5(secretBytes, canonical);
+      return `${ts}|2|${b64Encode(mac)}`;
+    }
+
+    async function mobileFetch(host, path, method, params, body, authToken) {
+      const base = `https://${host}`;
+      const url = new URL(path, base);
+      if (params) for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+      const fullUrl = url.toString();
+      const ts = Date.now();
+      const accept = "application/json";
+      const contentType = body !== null ? "application/json; charset=utf-8" : "application/json";
+      const bodyStr = body !== null ? JSON.stringify(body) : null;
+      const [clientToken, signature] = await Promise.all([
+        generateClientToken(ts),
+        generateSignature(method, accept, contentType, fullUrl, bodyStr, ts),
+      ]);
+      const headers = {
+        "User-Agent": MOBILE_UA,
+        Accept: accept,
+        "Content-Type": contentType,
+        "X-Client-Token": clientToken,
+        "x-tr-signature": signature,
+        "X-Client-Info": CLIENT_INFO,
+        "X-Client-Status": "0",
+        "X-Play-Mode": "2",
+        "X-Request-Lang": "en",
+      };
+      if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
+
+      // Try direct first; fall back to relay-node if Cloudflare IPs are blocked.
+      let res;
+      try {
+        res = await fetch(fullUrl, { method, headers, body: bodyStr, signal: AbortSignal.timeout(20000) });
+        if (!res.ok && (res.status === 440 || res.status === 530 || res.status >= 500)) throw new Error(`HTTP ${res.status}`);
+      } catch (e) {
+        const relayUrl = `${PROVIDER_RELAY}?url=${encodeURIComponent(fullUrl)}`;
+        res = await fetch(relayUrl, { method, headers, body: bodyStr, signal: AbortSignal.timeout(25000) });
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xUser = res.headers.get("x-user");
+      let freshToken = null;
+      if (xUser) { try { freshToken = JSON.parse(xUser).token; } catch (_) {} }
+      const data = await res.json();
+      return { data, freshToken };
+    }
+
+    const keyword = String(title || "").trim();
+    if (!keyword) throw new Error("MovieBox needs a title");
+
+    // Bootstrap auth token (try hosts).
+    let authToken = null;
+    for (const host of MOBILE_HOSTS) {
+      try {
+        const { freshToken } = await mobileFetch(host, "/wefeed-mobile-bff/tab-operating", "GET", { tabId: 0 }, null, null);
+        if (freshToken) { authToken = freshToken; break; }
+      } catch (e) { console.log(`MovieBox bootstrap ${host} failed: ${e.message}`); }
+    }
+    if (!authToken) throw new Error("MovieBox token unavailable");
+
+    // Search.
+    const wantedType = isMovie ? 1 : 2;
+    let best = null;
+    for (const host of MOBILE_HOSTS) {
+      try {
+        const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/search", "POST", null, { keyword, page: 1, perPage: 12 }, authToken);
+        const items = (data && data.data && data.data.items) || data.items || [];
+        for (const item of items) {
+          if (Number(item.subjectType) !== wantedType) continue;
+          if (item.hasResource === false) continue;
+          if (!best) best = item;
+          else if (String(item.title).toLowerCase() === keyword.toLowerCase()) { best = item; break; }
+        }
+        if (best) break;
+      } catch (e) { console.log(`MovieBox search ${host} failed: ${e.message}`); }
+    }
+    if (!best) throw new Error(`MovieBox has no match for "${keyword}"`);
+
+    const subjectId = best.subjectId || best.id;
+    const detailPath = best.detailPath || "";
+    if (!subjectId) throw new Error("MovieBox returned incomplete subject");
+
+    // Fetch resource pack (all resolutions).
+    const se = isMovie ? 0 : season;
+    const ep = isMovie ? 0 : episode;
+    const resolutions = [360, 480, 720, 1080];
+    const seen = new Set();
+    const options = [];
+    for (const host of MOBILE_HOSTS) {
+      for (const resolution of resolutions) {
+        try {
+          const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/resource", "GET", { subjectId, se, ep, resolution, page: 1, perPage: 10 }, null, authToken);
+          const items = (data && data.data && data.data.items) || data.items || [];
+          for (const item of items) {
+            const url = item.resourceLink || item.url || item.downloadUrl || "";
+            if (!url || seen.has(url)) continue;
+            seen.add(url);
+            const height = resolution || parseInt(String(item.resolution || ""), 10) || 0;
+            options.push({
+              label: height > 0 ? `${height}p` : "Auto",
+              url,
+              height,
+              codec: item.codecName || "h264",
+            });
+          }
+        } catch (e) { /* try next */ }
+      }
+      if (options.length > 0) break;
+    }
+    if (options.length === 0) throw new Error("MovieBox returned no playable streams");
+    options.sort((a, b) => b.height - a.height);
+
+    // Captions.
+    const subtitles = [];
+    try {
+      for (const host of MOBILE_HOSTS) {
+        try {
+          const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/get-ext-captions", "GET", { subjectId, se, ep }, null, authToken);
+          const caps = (data && data.data && data.data.captions) || data.captions || [];
+          for (const c of caps) {
+            const url = c.url || c.captionUrl || "";
+            if (!url) continue;
+            subtitles.push({ language: c.lanName || c.lan || "Subtitle", url: this.relayUrl ? this.relayUrl(url) : url });
+          }
+          if (subtitles.length) break;
+        } catch (e) { /* ignore */ }
+      }
+    } catch (e) { /* ignore */ }
+
+    const chosen = options[0];
+    return {
+      url: chosen.url,
+      source: "MovieBox",
+      type: this.mediaKind(chosen.url),
+      referer: `https://${MOBILE_HOSTS[0]}/`,
       qualities: options,
       subtitles,
     };
