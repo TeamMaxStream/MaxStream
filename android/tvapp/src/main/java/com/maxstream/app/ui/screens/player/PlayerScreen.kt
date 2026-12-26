@@ -285,6 +285,7 @@ fun PlayerScreen(
 
     var source by remember { mutableStateOf<Source?>(null) }
     var allServers by remember { mutableStateOf<List<Source>>(emptyList()) }
+    var failedServerUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
     var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     // Live handle to the texture-backed PlayerView. Keeping it lets disposal
     // detach the current player before releasing its decoder and surface.
@@ -711,49 +712,92 @@ fun PlayerScreen(
                         playbackError.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
                     // On Source Error (Vidlink HEVC unsupported / 403) switch to next working server
                     // instead of retrying the same dead URL - mirrors mobile _recoverPlayback.
-                    if (isSourceError && allServers.size > 1) {
-                        val currentUrl = source?.url
-                        val next = allServers.firstOrNull { it.url.isNotBlank() && it.url != currentUrl } ?:
-                            allServers.firstOrNull { it.url.isNotBlank() }
-                        if (next != null && next.url != currentUrl) {
-                            Log.w("TVPlayer", "Source error on ${source?.displayName} (${playbackError.errorCodeName}), switching to ${next.displayName}")
-                            coroutineScope.launch {
-                                // Snapshot BEFORE release: a released player
-                                // reports currentPosition == 0, so reading it
-                                // afterwards restarted the replacement from the
-                                // beginning instead of where the user was.
+                    if (isSourceError) {
+                        coroutineScope.launch {
+                            // Make sure the cross-server list is available before giving up:
+                            // on the first play only the primary server is loaded, so a
+                            // Vidlink source error would otherwise find no fallback.
+                            var servers = allServers
+                            if (servers.size <= 1) {
+                                loading = true
+                                status = "Trying next server..."
+                                val resolved = runCatching {
+                                    Modules.streamRepository(context).resolveAll(
+                                        tmdbId = itemId,
+                                        isMovie = isMovie,
+                                        season = currentSeason,
+                                        episode = currentEpisode,
+                                        title = title,
+                                    )
+                                }.getOrNull().orEmpty()
+                                if (resolved.isNotEmpty()) {
+                                    servers = (servers + resolved).distinctBy { it.url }
+                                    allServers = servers
+                                }
+                            }
+                            val currentUrl = source?.url
+                            // Skip servers that already failed so we do not loop
+                            // on the same dead URL.
+                            val next = servers.firstOrNull {
+                                it.url.isNotBlank() && it.url != currentUrl && it.url !in failedServerUrls
+                            } ?: servers.firstOrNull {
+                                it.url.isNotBlank() && it.url != currentUrl
+                            }
+                            val candidates = servers.filter {
+                                it.url.isNotBlank() && it.url != currentUrl && it.url !in failedServerUrls
+                            }.ifEmpty {
+                                servers.filter { it.url.isNotBlank() && it.url != currentUrl }
+                            }
+                            if (candidates.isNotEmpty()) {
+                                failedServerUrls = failedServerUrls + (currentUrl ?: "")
+                                // Snapshot BEFORE release.
                                 val pos = player.currentPosition
                                 val shouldPlay = player.playWhenReady
                                 try { player.release() } catch (_: Exception) {}
-                                if (!isActive) return@launch
-                                try {
-                                    val newPlayer = buildPlayer(
-                                        HlsAudioHelper.resolvePlaybackUrl(next.url, next.headers, selectedAudioLanguage, context.cacheDir),
-                                        next.headers,
-                                        next.isHls,
-                                        pos,
-                                        shouldPlay,
-                                    )
-                                    if (!isActive) {
-                                        releasePlayer(newPlayer)
-                                        return@launch
+                                var switched = false
+                                for (next in candidates) {
+                                    if (!isActive) return@launch
+                                    loading = true
+                                    status = "Trying next server: ${next.displayName}"
+                                    Log.w("TVPlayer", "Source error on ${source?.displayName} (${playbackError.errorCodeName}), switching to ${next.displayName}")
+                                    try {
+                                        val newPlayer = buildPlayer(
+                                            HlsAudioHelper.resolvePlaybackUrl(next.url, next.headers, selectedAudioLanguage, context.cacheDir),
+                                            next.headers,
+                                            next.isHls,
+                                            pos,
+                                            shouldPlay,
+                                        )
+                                        if (!isActive) {
+                                            releasePlayer(newPlayer)
+                                            return@launch
+                                        }
+                                        // Switch to working server without full subtitle re-fetch
+                                        exoPlayer = newPlayer
+                                        source = next
+                                        _lastPlayerUrl = next.url
+                                        _lastPlayerHeaders = next.headers
+                                        _lastPlayerIsHls = next.isHls
+                                        loading = false
+                                        error = null
+                                        status = "Playing from ${next.displayName}"
+                                        switched = true
+                                        break
+                                    } catch (e: Exception) {
+                                        Log.e("TVPlayer", "Switch to ${next.displayName} failed: ${e.message}")
+                                        failedServerUrls = failedServerUrls + next.url
                                     }
-                                    // Switch to working server without full subtitle re-fetch
-                                    exoPlayer = newPlayer
-                                    source = next
-                                    _lastPlayerUrl = next.url
-                                    _lastPlayerHeaders = next.headers
-                                    _lastPlayerIsHls = next.isHls
-                                    loading = false
-                                    error = null
-                                } catch (e: Exception) {
-                                    Log.e("TVPlayer", "Switch to ${next.displayName} failed: ${e.message}")
-                                    error = e.message ?: "Playback failed"
+                                }
+                                if (!switched) {
+                                    error = playbackError.message ?: "Playback failed"
                                     loading = false
                                 }
+                            } else {
+                                error = playbackError.message ?: "Playback failed"
+                                loading = false
                             }
-                            return
                         }
+                        return
                     }
                     // Auto-retry transient errors (network glitch, 403, decoder hiccup)
                     // up to MAX_PLAYER_RETRIES with exponential backoff before giving up.
@@ -1044,6 +1088,7 @@ fun PlayerScreen(
         loading = true
         error = null
         retryPlaybackCount = 0
+        failedServerUrls = emptySet()
         _lastPlayerUrl = ""
         _lastPlayerHeaders = emptyMap()
         _lastPlayerIsHls = false
