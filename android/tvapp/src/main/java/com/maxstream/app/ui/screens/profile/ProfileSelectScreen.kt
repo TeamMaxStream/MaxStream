@@ -146,9 +146,15 @@ fun ProfileSelectScreen(
         }
     }
 
-    // Load profiles from cloud. Retry a few times before giving up so a slow
-    // token refresh / transient failure never hides existing profiles.
+    // Load profiles from cloud. Wait briefly for the session uid to be
+    // available after sign-in, then retry several times so a slow token
+    // refresh / transient failure never hides existing profiles.
     LaunchedEffect(Unit) {
+        var waited = 0
+        while (SessionManager.uid(context).isEmpty() && waited < 20) {
+            kotlinx.coroutines.delay(250)
+            waited++
+        }
         var (cloudProfiles, pullOk) = ProfileRepository.pullProfilesWithStatus(context)
         if (!pullOk || cloudProfiles.isEmpty()) {
             kotlinx.coroutines.delay(500)
