@@ -52,10 +52,10 @@ object ProfileRepository {
     suspend fun pullProfiles(context: Context): List<ProfileData> =
         pullProfilesWithStatus(context).first
 
-    suspend fun pullProfilesWithStatus(context: Context): Triple<List<ProfileData>, Boolean, String> =
+    suspend fun pullProfilesWithStatus(context: Context): Pair<List<ProfileData>, Boolean> =
         withContext(Dispatchers.IO) {
             val uid = SessionManager.uid(context)
-            if (uid.isEmpty()) return@withContext Triple(emptyList(), false, "Not signed in (no uid)")
+            if (uid.isEmpty()) return@withContext Pair(emptyList(), false)
 
             ensureFreshToken(context)
 
@@ -67,14 +67,14 @@ object ProfileRepository {
                     if (!response.isSuccessful) {
                         val msg = "Read failed: HTTP ${response.code}"
                         android.util.Log.e("ProfileRepository", "$msg for uid=$uid")
-                        return@withContext Triple(ProfileScope.getCachedProfiles(context), false, msg)
+                        return@withContext Pair(ProfileScope.getCachedProfiles(context), false)
                     }
 
                     val text = response.body?.string()
                     if (text.isNullOrBlank() || text == "null") {
                         // A successful read of an empty node is a real empty account.
                         ProfileScope.cacheProfiles(context, emptyList())
-                        return@withContext Triple(emptyList(), true, "Account has no profiles")
+                        return@withContext Pair(emptyList(), true)
                     }
 
                     val data = JSONObject(text)
@@ -83,14 +83,14 @@ object ProfileRepository {
                     }.toList()
 
                     ProfileScope.cacheProfiles(context, profiles)
-                    Triple(profiles, true, "Loaded ${profiles.size} profile(s)")
+                    Pair(profiles, true)
                 }
             } catch (e: Exception) {
                 val msg = "Network error: ${e.message}"
                 android.util.Log.e("ProfileRepository", msg, e)
                 // Fall back to cache on network error, but mark as failed so
                 // callers do not overwrite the cloud list with a default.
-                Triple(ProfileScope.getCachedProfiles(context), false, msg)
+                Pair(ProfileScope.getCachedProfiles(context), false)
             }
         }
 
