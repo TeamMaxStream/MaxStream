@@ -65,6 +65,7 @@ object ProfileRepository {
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
+                        android.util.Log.e("ProfileRepository", "pull failed: HTTP ${response.code} for uid=$uid")
                         return@withContext Pair(ProfileScope.getCachedProfiles(context), false)
                     }
 
@@ -84,6 +85,7 @@ object ProfileRepository {
                     Pair(profiles, true)
                 }
             } catch (e: Exception) {
+                android.util.Log.e("ProfileRepository", "pull exception: ${e.message}", e)
                 // Fall back to cache on network error, but mark as failed so
                 // callers do not overwrite the cloud list with a default.
                 Pair(ProfileScope.getCachedProfiles(context), false)
