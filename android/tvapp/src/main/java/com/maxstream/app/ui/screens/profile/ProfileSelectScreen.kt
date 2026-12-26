@@ -156,13 +156,14 @@ fun ProfileSelectScreen(
             kotlinx.coroutines.delay(250)
             waited++
         }
-        var (cloudProfiles, pullOk) = ProfileRepository.pullProfilesWithStatus(context)
+        var (cloudProfiles, pullOk, pullError) = ProfileRepository.pullProfilesWithStatus(context)
         if (!pullOk || cloudProfiles.isEmpty()) {
             kotlinx.coroutines.delay(500)
             AuthRepository.ensureFreshIdToken(context)
             val retry = ProfileRepository.pullProfilesWithStatus(context)
             cloudProfiles = retry.first
             pullOk = retry.second
+            pullError = retry.third
         }
         if ((!pullOk || cloudProfiles.isEmpty()) && cloudProfiles.isEmpty()) {
             kotlinx.coroutines.delay(1000)
@@ -170,9 +171,10 @@ fun ProfileSelectScreen(
             val retry2 = ProfileRepository.pullProfilesWithStatus(context)
             cloudProfiles = retry2.first
             pullOk = retry2.second
+            pullError = retry2.third
         }
         // Show the result so the user can see why profiles did not load.
-        statusMsg = if (pullOk) "Loaded ${cloudProfiles.size} profile(s)" else "Pull failed"
+        statusMsg = if (pullOk) "Loaded ${cloudProfiles.size} profile(s)" else "Pull failed: $pullError"
 
         // New account: only when the cloud was actually read and is empty.
         // Never overwrite cloud profiles because of a failed/unauthenticated pull.

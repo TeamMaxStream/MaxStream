@@ -46,52 +46,73 @@ object ProfileRepository {
 
     // ── Read ──────────────────────────────────────────────────────────
 
-    /** Fetch all profiles from RTDB and cache locally.
-     *  Returns (profiles, pullSucceeded) so callers can tell a genuine empty
-     *  account apart from a failed read and avoid overwriting cloud profiles. */
+    /** Fetch all profiles from RTDB and cache locally. */
     suspend fun pullProfiles(context: Context): List<ProfileData> =
         pullProfilesWithStatus(context).first
 
-    suspend fun pullProfilesWithStatus(context: Context): Pair<List<ProfileData>, Boolean> =
+    /**
+     * Fetch all profiles from RTDB and cache locally.
+     * Returns (profiles, pullSucceeded, errorMessage) so callers can tell a
+     * genuine empty account apart from a failed read and avoid overwriting
+     * cloud profiles, and can surface the failure reason on screen.
+     */
+    suspend fun pullProfilesWithStatus(context: Context): Triple<List<ProfileData>, Boolean, String> =
         withContext(Dispatchers.IO) {
             val uid = SessionManager.uid(context)
-            if (uid.isEmpty()) return@withContext Pair(emptyList(), false)
+            if (uid.isEmpty()) {
+                return@withContext Triple(ProfileScope.getCachedProfiles(context), false, "No session uid")
+            }
 
             ensureFreshToken(context)
 
             val path = "/users/$uid/profiles"
-            val request = Request.Builder().url(rtdbUrl(path, context)).get().build()
+            var lastError = ""
 
-            try {
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        val msg = "Read failed: HTTP ${response.code}"
-                        android.util.Log.e("ProfileRepository", "$msg for uid=$uid")
-                        return@withContext Pair(ProfileScope.getCachedProfiles(context), false)
+            // Attempt the read; on 401/403 force a token refresh and retry once.
+            for (attempt in 0..1) {
+                if (attempt == 1) {
+                    val refreshed = AuthRepository.refreshIdToken(context)
+                    if (refreshed == null) {
+                        // Could not refresh; stop trying.
+                        break
                     }
-
-                    val text = response.body?.string()
-                    if (text.isNullOrBlank() || text == "null") {
-                        // A successful read of an empty node is a real empty account.
-                        ProfileScope.cacheProfiles(context, emptyList())
-                        return@withContext Pair(emptyList(), true)
-                    }
-
-                    val data = JSONObject(text)
-                    val profiles = data.keys().asSequence().map { key ->
-                        ProfileData.fromJson(data.getJSONObject(key))
-                    }.toList()
-
-                    ProfileScope.cacheProfiles(context, profiles)
-                    Pair(profiles, true)
                 }
-            } catch (e: Exception) {
-                val msg = "Network error: ${e.message}"
-                android.util.Log.e("ProfileRepository", msg, e)
-                // Fall back to cache on network error, but mark as failed so
-                // callers do not overwrite the cloud list with a default.
-                Pair(ProfileScope.getCachedProfiles(context), false)
+                val request = Request.Builder().url(rtdbUrl(path, context)).get().build()
+                try {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            lastError = "HTTP ${response.code}"
+                            android.util.Log.e("ProfileRepository", "$lastError for uid=$uid")
+                            // Only retry on auth failures.
+                            if (response.code == 401 || response.code == 403) {
+                                return@use // trigger retry
+                            }
+                            // Non-auth failure: no retry.
+                            return@withContext Triple(ProfileScope.getCachedProfiles(context), false, lastError)
+                        }
+
+                        val text = response.body?.string()
+                        if (text.isNullOrBlank() || text == "null") {
+                            ProfileScope.cacheProfiles(context, emptyList())
+                            return@withContext Triple(emptyList(), true, "")
+                        }
+
+                        val data = JSONObject(text)
+                        val profiles = data.keys().asSequence().map { key ->
+                            ProfileData.fromJson(data.getJSONObject(key))
+                        }.toList()
+
+                        ProfileScope.cacheProfiles(context, profiles)
+                        return@withContext Triple(profiles, true, "")
+                    }
+                } catch (e: Exception) {
+                    lastError = e.message ?: "network error"
+                    android.util.Log.e("ProfileRepository", "Network error: $lastError", e)
+                    return@withContext Triple(ProfileScope.getCachedProfiles(context), false, lastError)
+                }
             }
+
+            Triple(ProfileScope.getCachedProfiles(context), false, lastError.ifEmpty { "Pull failed" })
         }
 
     /** Push a full profile list to RTDB (replaces all profiles). Returns true on success. */
