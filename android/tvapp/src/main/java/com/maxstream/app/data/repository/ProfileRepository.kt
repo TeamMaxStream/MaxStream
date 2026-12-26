@@ -4,6 +4,7 @@ import android.content.Context
 import com.maxstream.app.data.local.ProfileData
 import com.maxstream.app.data.local.ProfileScope
 import com.maxstream.app.data.local.SessionManager
+import com.maxstream.app.data.repository.AuthRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -45,36 +46,49 @@ object ProfileRepository {
 
     // ── Read ──────────────────────────────────────────────────────────
 
-    /** Fetch all profiles from RTDB and cache locally. */
-    suspend fun pullProfiles(context: Context): List<ProfileData> = withContext(Dispatchers.IO) {
-        val uid = SessionManager.uid(context)
-        if (uid.isEmpty()) return@withContext emptyList()
+    /** Fetch all profiles from RTDB and cache locally.
+     *  Returns (profiles, pullSucceeded) so callers can tell a genuine empty
+     *  account apart from a failed read and avoid overwriting cloud profiles. */
+    suspend fun pullProfiles(context: Context): List<ProfileData> =
+        pullProfilesWithStatus(context).first
 
-        ensureFreshToken(context)
+    suspend fun pullProfilesWithStatus(context: Context): Pair<List<ProfileData>, Boolean> =
+        withContext(Dispatchers.IO) {
+            val uid = SessionManager.uid(context)
+            if (uid.isEmpty()) return@withContext Pair(emptyList(), false)
 
-        val path = "/users/$uid/profiles"
-        val request = Request.Builder().url(rtdbUrl(path, context)).get().build()
+            ensureFreshToken(context)
 
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext ProfileScope.getCachedProfiles(context)
+            val path = "/users/$uid/profiles"
+            val request = Request.Builder().url(rtdbUrl(path, context)).get().build()
 
-                val text = response.body?.string()
-                if (text.isNullOrBlank() || text == "null") return@withContext emptyList()
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Pair(ProfileScope.getCachedProfiles(context), false)
+                    }
 
-                val data = JSONObject(text)
-                val profiles = data.keys().asSequence().map { key ->
-                    ProfileData.fromJson(data.getJSONObject(key))
-                }.toList()
+                    val text = response.body?.string()
+                    if (text.isNullOrBlank() || text == "null") {
+                        // A successful read of an empty node is a real empty account.
+                        ProfileScope.cacheProfiles(context, emptyList())
+                        return@withContext Pair(emptyList(), true)
+                    }
 
-                ProfileScope.cacheProfiles(context, profiles)
-                profiles
+                    val data = JSONObject(text)
+                    val profiles = data.keys().asSequence().map { key ->
+                        ProfileData.fromJson(data.getJSONObject(key))
+                    }.toList()
+
+                    ProfileScope.cacheProfiles(context, profiles)
+                    Pair(profiles, true)
+                }
+            } catch (e: Exception) {
+                // Fall back to cache on network error, but mark as failed so
+                // callers do not overwrite the cloud list with a default.
+                Pair(ProfileScope.getCachedProfiles(context), false)
             }
-        } catch (e: Exception) {
-            // Fall back to cache on network error
-            ProfileScope.getCachedProfiles(context)
         }
-    }
 
     /** Push a full profile list to RTDB (replaces all profiles). */
     suspend fun pushProfiles(context: Context, profiles: List<ProfileData>) = withContext(Dispatchers.IO) {

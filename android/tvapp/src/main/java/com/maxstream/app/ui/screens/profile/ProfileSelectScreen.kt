@@ -80,6 +80,7 @@ import com.maxstream.app.data.local.SessionManager
 import com.maxstream.app.data.model.MediaItem
 import com.maxstream.app.data.remote.TmdbApi
 import com.maxstream.app.data.repository.ProfileRepository
+import com.maxstream.app.data.repository.AuthRepository
 import com.maxstream.app.ui.theme.Background
 import com.maxstream.app.ui.theme.Primary
 
@@ -135,12 +136,21 @@ fun ProfileSelectScreen(
     var heroIndex by remember { mutableIntStateOf(0) }
     var heroVisible by remember { mutableStateOf(true) }
 
-    // Load profiles from cloud
+    // Load profiles from cloud. Retry a couple of times before giving up so
+    // a slow token refresh / transient failure never hides existing profiles.
     LaunchedEffect(Unit) {
-        var cloudProfiles = ProfileRepository.pullProfiles(context)
+        var (cloudProfiles, pullOk) = ProfileRepository.pullProfilesWithStatus(context)
+        if (!pullOk) {
+            kotlinx.coroutines.delay(500)
+            AuthRepository.ensureFreshIdToken(context)
+            val retry = ProfileRepository.pullProfilesWithStatus(context)
+            cloudProfiles = retry.first
+            pullOk = retry.second
+        }
 
-        // New account: no profiles exist — create a default one with account name
-        if (cloudProfiles.isEmpty()) {
+        // New account: only when the cloud was actually read and is empty.
+        // Never overwrite cloud profiles because of a failed/unauthenticated pull.
+        if (pullOk && cloudProfiles.isEmpty()) {
             val email = SessionManager.email(context)
             val displayName = email.substringBefore("@").ifEmpty { "Profile 1" }
                 .replaceFirstChar { it.uppercase() }
@@ -153,6 +163,12 @@ fun ProfileSelectScreen(
             if (default != null) {
                 cloudProfiles = listOf(default)
             }
+        }
+
+        // If the pull failed but a cached list exists, use it instead of an
+        // empty screen.
+        if (cloudProfiles.isEmpty() && !pullOk) {
+            cloudProfiles = ProfileScope.getCachedProfiles(context)
         }
 
         profiles = cloudProfiles
