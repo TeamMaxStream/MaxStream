@@ -100,10 +100,22 @@ object AuthRepository {
      * from an Auth REST response.
      */
     private fun sessionFrom(auth: JsonObject, email: String): Session {
-        val uid = auth.get("localId")?.asString.orEmpty()
         val idToken = auth.get("idToken")?.asString.orEmpty()
+        var uid = auth.get("localId")?.asString.orEmpty()
+        // Some Firebase REST responses (notably signInWithCustomToken on certain
+        // runtimes) omit `localId`; recover the uid from the idToken `sub` claim,
+        // which Firebase always sets to the account uid.
+        if (uid.isEmpty() && idToken.isNotEmpty()) {
+            val claims = decodeIdTokenClaims(idToken)
+            uid = claims?.get("sub")?.asString
+                ?: claims?.get("user_id")?.asString
+                ?: ""
+        }
         val refreshToken = auth.get("refreshToken")?.asString.orEmpty()
-        return Session(email = email, uid = uid, idToken = idToken, refreshToken = refreshToken)
+        val resolvedEmail = email.ifEmpty {
+            decodeIdTokenClaims(idToken)?.get("email")?.asString.orEmpty()
+        }
+        return Session(email = resolvedEmail, uid = uid, idToken = idToken, refreshToken = refreshToken)
     }
 
     /**
