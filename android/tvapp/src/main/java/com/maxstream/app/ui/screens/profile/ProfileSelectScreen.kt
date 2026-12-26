@@ -136,16 +136,33 @@ fun ProfileSelectScreen(
     var heroIndex by remember { mutableIntStateOf(0) }
     var heroVisible by remember { mutableStateOf(true) }
 
-    // Load profiles from cloud. Retry a couple of times before giving up so
-    // a slow token refresh / transient failure never hides existing profiles.
+    // Show any cached profiles immediately so the screen is never empty while
+    // the cloud pull is in flight (mirrors the mobile app behaviour).
+    LaunchedEffect(Unit) {
+        val cached = ProfileScope.getCachedProfiles(context)
+        if (cached.isNotEmpty()) {
+            profiles = cached
+            isLoading = false
+        }
+    }
+
+    // Load profiles from cloud. Retry a few times before giving up so a slow
+    // token refresh / transient failure never hides existing profiles.
     LaunchedEffect(Unit) {
         var (cloudProfiles, pullOk) = ProfileRepository.pullProfilesWithStatus(context)
-        if (!pullOk) {
+        if (!pullOk || cloudProfiles.isEmpty()) {
             kotlinx.coroutines.delay(500)
             AuthRepository.ensureFreshIdToken(context)
             val retry = ProfileRepository.pullProfilesWithStatus(context)
             cloudProfiles = retry.first
             pullOk = retry.second
+        }
+        if ((!pullOk || cloudProfiles.isEmpty()) && cloudProfiles.isEmpty()) {
+            kotlinx.coroutines.delay(1000)
+            AuthRepository.ensureFreshIdToken(context)
+            val retry2 = ProfileRepository.pullProfilesWithStatus(context)
+            cloudProfiles = retry2.first
+            pullOk = retry2.second
         }
 
         // New account: only when the cloud was actually read and is empty.
