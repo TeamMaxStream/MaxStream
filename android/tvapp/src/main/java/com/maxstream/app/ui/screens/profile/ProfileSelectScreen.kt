@@ -550,19 +550,23 @@ fun ProfileSelectScreen(
                 TextButton(onClick = {
                     if (createName.isNotBlank()) {
                         scope.launch {
-                            ProfileRepository.createProfile(
+                            val created = ProfileRepository.createProfile(
                                 context = context,
                                 name = createName.trim(),
                                 colorIndex = createColorIndex,
                                 iconCodePoint = profileIcons[createIconIndex],
                                 isKids = createIsKids,
                             )
-                            profiles = ProfileScope.getCachedProfiles(context)
-                            showCreateDialog = false
-                            createName = ""
-                            createColorIndex = 0
-                            createIconIndex = 0
-                            createIsKids = false
+                            if (created == null) {
+                                android.widget.Toast.makeText(context, "Create failed: check sign-in / network", android.widget.Toast.LENGTH_LONG).show()
+                            } else {
+                                profiles = ProfileScope.getCachedProfiles(context)
+                                showCreateDialog = false
+                                createName = ""
+                                createColorIndex = 0
+                                createIconIndex = 0
+                                createIsKids = false
+                            }
                         }
                     }
                 }) {

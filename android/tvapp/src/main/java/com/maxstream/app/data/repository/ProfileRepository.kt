@@ -52,10 +52,10 @@ object ProfileRepository {
     suspend fun pullProfiles(context: Context): List<ProfileData> =
         pullProfilesWithStatus(context).first
 
-    suspend fun pullProfilesWithStatus(context: Context): Pair<List<ProfileData>, Boolean> =
+    suspend fun pullProfilesWithStatus(context: Context): Triple<List<ProfileData>, Boolean, String> =
         withContext(Dispatchers.IO) {
             val uid = SessionManager.uid(context)
-            if (uid.isEmpty()) return@withContext Pair(emptyList(), false)
+            if (uid.isEmpty()) return@withContext Triple(emptyList(), false, "Not signed in (no uid)")
 
             ensureFreshToken(context)
 
@@ -65,15 +65,16 @@ object ProfileRepository {
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        android.util.Log.e("ProfileRepository", "pull failed: HTTP ${response.code} for uid=$uid")
-                        return@withContext Pair(ProfileScope.getCachedProfiles(context), false)
+                        val msg = "Read failed: HTTP ${response.code}"
+                        android.util.Log.e("ProfileRepository", "$msg for uid=$uid")
+                        return@withContext Triple(ProfileScope.getCachedProfiles(context), false, msg)
                     }
 
                     val text = response.body?.string()
                     if (text.isNullOrBlank() || text == "null") {
                         // A successful read of an empty node is a real empty account.
                         ProfileScope.cacheProfiles(context, emptyList())
-                        return@withContext Pair(emptyList(), true)
+                        return@withContext Triple(emptyList(), true, "Account has no profiles")
                     }
 
                     val data = JSONObject(text)
@@ -82,20 +83,24 @@ object ProfileRepository {
                     }.toList()
 
                     ProfileScope.cacheProfiles(context, profiles)
-                    Pair(profiles, true)
+                    Triple(profiles, true, "Loaded ${profiles.size} profile(s)")
                 }
             } catch (e: Exception) {
-                android.util.Log.e("ProfileRepository", "pull exception: ${e.message}", e)
+                val msg = "Network error: ${e.message}"
+                android.util.Log.e("ProfileRepository", msg, e)
                 // Fall back to cache on network error, but mark as failed so
                 // callers do not overwrite the cloud list with a default.
-                Pair(ProfileScope.getCachedProfiles(context), false)
+                Triple(ProfileScope.getCachedProfiles(context), false, msg)
             }
         }
 
-    /** Push a full profile list to RTDB (replaces all profiles). */
-    suspend fun pushProfiles(context: Context, profiles: List<ProfileData>) = withContext(Dispatchers.IO) {
+    /** Push a full profile list to RTDB (replaces all profiles). Returns true on success. */
+    suspend fun pushProfiles(context: Context, profiles: List<ProfileData>): Boolean = withContext(Dispatchers.IO) {
         val uid = SessionManager.uid(context)
-        if (uid.isEmpty()) return@withContext
+        if (uid.isEmpty()) {
+            android.util.Log.e("ProfileRepository", "push skipped: no uid")
+            return@withContext false
+        }
 
         ensureFreshToken(context)
 
@@ -109,11 +114,17 @@ object ProfileRepository {
             .put(body.toRequestBody(JSON))
             .build()
 
-        try {
-            client.newCall(request).execute().close()
-        } catch (_: Exception) { }
-
-        ProfileScope.cacheProfiles(context, profiles)
+        return@withContext try {
+            client.newCall(request).execute().use { response ->
+                val ok = response.isSuccessful
+                if (!ok) android.util.Log.e("ProfileRepository", "push failed: HTTP ${response.code}")
+                if (ok) ProfileScope.cacheProfiles(context, profiles)
+                ok
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ProfileRepository", "push exception: ${e.message}", e)
+            false
+        }
     }
 
     /** Create a new profile and push to cloud. */
@@ -137,7 +148,11 @@ object ProfileRepository {
         )
 
         val updated = existing + profile
-        pushProfiles(context, updated)
+        val ok = pushProfiles(context, updated)
+        if (!ok) {
+            android.util.Log.e("ProfileRepository", "createProfile push failed")
+            return null
+        }
         return profile
     }
 
