@@ -109,6 +109,7 @@ fun ProfileSelectScreen(
 
     var profiles by remember { mutableStateOf(emptyList<ProfileData>()) }
     var isLoading by remember { mutableStateOf(true) }
+    var statusMsg by remember { mutableStateOf("") }
     var focusedIndex by remember { mutableIntStateOf(-1) }
 
     // Focus requesters for each card in the grid
@@ -171,8 +172,7 @@ fun ProfileSelectScreen(
             pullOk = retry2.second
         }
         // Show the result so the user can see why profiles did not load.
-        val msg = if (pullOk) "Loaded ${cloudProfiles.size} profile(s)" else "Pull failed"
-        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        statusMsg = if (pullOk) "Loaded ${cloudProfiles.size} profile(s)" else "Pull failed"
 
         // New account: only when the cloud was actually read and is empty.
         // Never overwrite cloud profiles because of a failed/unauthenticated pull.
@@ -308,6 +308,15 @@ fun ProfileSelectScreen(
                     .padding(horizontal = 60.dp),
             ) {
                 Spacer(Modifier.height(60.dp))
+
+                if (statusMsg.isNotEmpty()) {
+                    Text(
+                        text = statusMsg,
+                        color = Color(0xFFFFC107),
+                        fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 // Hero info overlay — title + subtitle + branding
                 if (heroItems.isNotEmpty()) {
@@ -557,7 +566,7 @@ fun ProfileSelectScreen(
                                 isKids = createIsKids,
                             )
                             if (created == null) {
-                                android.widget.Toast.makeText(context, "Create failed: check sign-in / network", android.widget.Toast.LENGTH_LONG).show()
+                                statusMsg = "Create failed: check sign-in / network"
                             } else {
                                 profiles = ProfileScope.getCachedProfiles(context)
                                 showCreateDialog = false
