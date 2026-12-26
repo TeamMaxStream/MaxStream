@@ -170,9 +170,9 @@ export default {
       moonflix: () => this.extractMoonflix(tmdbId, isMovie, season, episode),
       moviebox: () => this.extractMovieBoxMobile(title, isMovie, season, episode),
       nimbus: async () => {
-        try { return await this.extractMovieBoxMobile(title, isMovie, season, episode); }
-        catch (e) { console.log(`MovieBox mobile failed: ${e.message}; falling back to web BFF`); }
-        return this.extractNimbus(title, isMovie, season, episode);
+        // Only the mobile V3 API returns full-length streams. The web BFF
+        // play endpoint returns a ~23s trailer/ad, so never fall back to it.
+        return await this.extractMovieBoxMobile(title, isMovie, season, episode);
       },
       vixsrc: () => this.extractVixSrc(tmdbId, isMovie, season, episode),
       vidlink: () => this.extractVidLink(tmdbId, isMovie, season, episode),
@@ -1022,12 +1022,17 @@ export default {
       let res;
       try {
         res = await fetch(fullUrl, { method, headers, body: bodyStr, signal: AbortSignal.timeout(20000) });
-        if (!res.ok && (res.status === 440 || res.status === 530 || res.status >= 500)) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok && (res.status === 403 || res.status === 407 || res.status === 440 || res.status === 530 || res.status >= 500)) throw new Error(`HTTP ${res.status}`);
       } catch (e) {
+        console.log(`MovieBox direct ${fullUrl} failed: ${e.message}; trying relay`);
         const relayUrl = `${PROVIDER_RELAY}?url=${encodeURIComponent(fullUrl)}`;
         res = await fetch(relayUrl, { method, headers, body: bodyStr, signal: AbortSignal.timeout(25000) });
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        console.log(`MovieBox upstream ${res.status}: ${detail.slice(0, 300)}`);
+        throw new Error(`HTTP ${res.status}`);
+      }
       const xUser = res.headers.get("x-user");
       let freshToken = null;
       if (xUser) { try { freshToken = JSON.parse(xUser).token; } catch (_) {} }

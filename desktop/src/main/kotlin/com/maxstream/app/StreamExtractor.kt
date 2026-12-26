@@ -877,7 +877,11 @@ class StreamExtractor(private val context: Context) {
         override val name = "Nimbus"
 
         override suspend fun getServers(request: MediaRequest): List<StreamServer> {
-            if (request.title.isBlank()) return emptyList()
+            // The Nimbus web BFF only returns a ~23s trailer/ad. Full streams
+            // require the mobile V3 API, which is called server-side by the
+            // MaxStream API instead. Disable the local web-BFF path so it can
+            // never surface a trailer as if it were the full movie.
+            return emptyList()
             val item = withContext(Dispatchers.IO) {
                 runCatching { findNimbusSubject(request.title, request.isMovie) }.getOrNull()
             } ?: return emptyList()

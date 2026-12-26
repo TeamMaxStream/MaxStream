@@ -100,6 +100,19 @@ export default async function handler(req: any, res: any) {
     if (incomingUA) headers["User-Agent"] = Array.isArray(incomingUA) ? incomingUA[0] : incomingUA;
     headers.Accept = "application/json";
     headers["Accept-Language"] = "en-US,en;q=0.9";
+    for (const name of [
+      "authorization",
+      "content-type",
+      "x-client-token",
+      "x-client-info",
+      "x-request-lang",
+      "x-client-status",
+      "x-tr-signature",
+      "x-play-mode",
+    ]) {
+      const value = req.headers[name];
+      if (value) headers[name] = Array.isArray(value) ? value[0] : value;
+    }
   } else if (rule.profile === "vidsrc") {
     headers.Referer = "https://www.2embed.cc/";
     headers.Origin = "https://www.2embed.cc";
