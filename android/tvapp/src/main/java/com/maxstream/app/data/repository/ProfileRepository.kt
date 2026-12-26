@@ -58,7 +58,7 @@ object ProfileRepository {
      */
     suspend fun pullProfilesWithStatus(context: Context): Triple<List<ProfileData>, Boolean, String> =
         withContext(Dispatchers.IO) {
-            val uid = SessionManager.uid(context)
+            val uid = AuthRepository.ensureUid(context)
             if (uid.isEmpty()) {
                 return@withContext Triple(ProfileScope.getCachedProfiles(context), false, "No session uid")
             }
@@ -117,7 +117,7 @@ object ProfileRepository {
 
     /** Push a full profile list to RTDB (replaces all profiles). Returns true on success. */
     suspend fun pushProfiles(context: Context, profiles: List<ProfileData>): Boolean = withContext(Dispatchers.IO) {
-        val uid = SessionManager.uid(context)
+        val uid = AuthRepository.ensureUid(context)
         if (uid.isEmpty()) {
             android.util.Log.e("ProfileRepository", "push skipped: no uid")
             return@withContext false

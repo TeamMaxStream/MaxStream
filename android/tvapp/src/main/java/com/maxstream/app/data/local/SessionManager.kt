@@ -35,6 +35,14 @@ object SessionManager {
 
     fun uid(context: Context): String = prefs(context).getString(KEY_UID, "") ?: ""
 
+    /** Backfills the uid for sessions created before it was persisted (e.g. older
+     * builds that stored an empty uid). No-op when uid is already present. */
+    fun setUid(context: Context, uid: String) {
+        if (uid.isEmpty()) return
+        if (uid(context).isNotEmpty()) return
+        prefs(context).edit().putString(KEY_UID, uid).apply()
+    }
+
     fun idToken(context: Context): String = prefs(context).getString(KEY_ID_TOKEN, "") ?: ""
 
     fun refreshToken(context: Context): String = prefs(context).getString(KEY_REFRESH_TOKEN, "") ?: ""

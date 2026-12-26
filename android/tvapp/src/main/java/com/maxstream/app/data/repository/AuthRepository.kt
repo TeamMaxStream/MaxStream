@@ -260,6 +260,26 @@ object AuthRepository {
         )
     }
 
+    /** Extracts the account uid from a Firebase ID token's `sub` claim. */
+    fun uidFromIdToken(idToken: String): String {
+        if (idToken.isEmpty()) return ""
+        val claims = decodeIdTokenClaims(idToken) ?: return ""
+        return claims.get("sub")?.asString
+            ?: claims.get("user_id")?.asString
+            ?: ""
+    }
+
+    /** Ensures a uid is stored for the current session, recovering it from the
+     * idToken when it was never persisted (older builds / custom-token sign-in).
+     * Returns the resolved uid (possibly empty). */
+    fun ensureUid(context: Context): String {
+        val current = SessionManager.uid(context)
+        if (current.isNotEmpty()) return current
+        val uid = uidFromIdToken(SessionManager.idToken(context))
+        if (uid.isNotEmpty()) SessionManager.setUid(context, uid)
+        return uid
+    }
+
     fun signOut(context: Context) = SessionManager.signOut(context)
 
     data class Session(

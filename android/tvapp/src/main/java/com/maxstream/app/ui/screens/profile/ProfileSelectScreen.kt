@@ -152,7 +152,7 @@ fun ProfileSelectScreen(
     // refresh / transient failure never hides existing profiles.
     LaunchedEffect(Unit) {
         var waited = 0
-        while (SessionManager.uid(context).isEmpty() && waited < 20) {
+        while (AuthRepository.ensureUid(context).isEmpty() && waited < 20) {
             kotlinx.coroutines.delay(250)
             waited++
         }
