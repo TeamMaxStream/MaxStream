@@ -1081,11 +1081,16 @@ export default {
     const resolutions = [360, 480, 720, 1080];
     const seen = new Set();
     const options = [];
+    let capturedCaps = null;
     for (const host of MOBILE_HOSTS) {
       for (const resolution of resolutions) {
         try {
           const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/resource", "GET", { subjectId, se, ep, resolution, page: 1, perPage: 10 }, null, authToken);
-          const items = (data && data.data && data.data.items) || data.items || [];
+          const items = (data && data.data && (data.data.list || data.data.items)) || data.list || data.items || [];
+          if (!capturedCaps && items.length) {
+            const first = items[0];
+            if (Array.isArray(first.extCaptions) && first.extCaptions.length) capturedCaps = first.extCaptions;
+          }
           for (const item of items) {
             const url = item.resourceLink || item.url || item.downloadUrl || "";
             if (!url || seen.has(url)) continue;
@@ -1105,22 +1110,15 @@ export default {
     if (options.length === 0) throw new Error("MovieBox returned no playable streams");
     options.sort((a, b) => b.height - a.height);
 
-    // Captions.
+    // Captions (from resource item extCaptions).
     const subtitles = [];
-    try {
-      for (const host of MOBILE_HOSTS) {
-        try {
-          const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/get-ext-captions", "GET", { subjectId, se, ep }, null, authToken);
-          const caps = (data && data.data && data.data.captions) || data.captions || [];
-          for (const c of caps) {
-            const url = c.url || c.captionUrl || "";
-            if (!url) continue;
-            subtitles.push({ language: c.lanName || c.lan || "Subtitle", url: this.relayUrl ? this.relayUrl(url) : url });
-          }
-          if (subtitles.length) break;
-        } catch (e) { /* ignore */ }
+    if (capturedCaps) {
+      for (const c of capturedCaps) {
+        const url = c.url || c.captionUrl || "";
+        if (!url) continue;
+        subtitles.push({ language: c.lanName || c.lan || "Subtitle", url });
       }
-    } catch (e) { /* ignore */ }
+    }
 
     const chosen = options[0];
     return {

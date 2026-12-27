@@ -3890,6 +3890,7 @@ class StreamExtractor(private val context: Context) {
             val resolutions = listOf(1080, 720, 480, 360)
             val seen = mutableSetOf<String>()
             val options = mutableListOf<QualityOption>()
+            var capturedCaps: org.json.JSONArray? = null
             outer@ for (host in MOVIEBOX_HOSTS) {
                 for (resolution in resolutions) {
                     try {
@@ -3911,7 +3912,12 @@ class StreamExtractor(private val context: Context) {
                         if (!fresh.isNullOrBlank()) {
                             synchronized(mobileTokenLock) { mobileAuthToken = fresh; mobileAuthTokenExpiresAt = System.currentTimeMillis() + 12L * 60L * 60L * 1000L }
                         }
-                        val items = (data.optJSONObject("data")?.optJSONArray("items")) ?: data.optJSONArray("items") ?: org.json.JSONArray()
+                        val items = (data.optJSONObject("data")?.optJSONArray("list")) ?: data.optJSONObject("data")?.optJSONArray("items") ?: data.optJSONArray("list") ?: data.optJSONArray("items") ?: org.json.JSONArray()
+                        if (capturedCaps == null) {
+                            val first = items.optJSONObject(0)
+                            val caps = first?.optJSONArray("extCaptions")
+                            if (caps != null && caps.length() > 0) capturedCaps = caps
+                        }
                         for (i in 0 until items.length()) {
                             val item = items.optJSONObject(i) ?: continue
                             val url = item.optString("resourceLink").ifBlank { item.optString("url") }.ifBlank { item.optString("downloadUrl") }
@@ -3933,32 +3939,18 @@ class StreamExtractor(private val context: Context) {
             require(options.isNotEmpty()) { "MovieBox returned no playable streams" }
             val qualities = options.sortedByDescending { it.height }
 
+            // Captions (from resource item extCaptions).
             val subtitles = mutableListOf<SubtitleOption>()
-            try {
-                for (host in MOVIEBOX_HOSTS) {
-                    try {
-                        val (data, _) = mobileFetch(
-                            host,
-                            "/wefeed-mobile-bff/subject-api/get-ext-captions",
-                            "GET",
-                            mapOf("subjectId" to subjectId, "se" to se.toString(), "ep" to ep.toString()),
-                            null,
-                            token,
-                        )
-                        val caps = (data.optJSONObject("data")?.optJSONArray("captions")) ?: data.optJSONArray("captions") ?: org.json.JSONArray()
-                        for (i in 0 until caps.length()) {
-                            val c = caps.optJSONObject(i) ?: continue
-                            val url = c.optString("url").ifBlank { c.optString("captionUrl") }
-                            if (url.isBlank()) continue
-                            val label = c.optString("lanName").ifBlank { c.optString("lan").ifBlank { "Subtitle" } }
-                            subtitles += SubtitleOption(label, url, language = c.optString("lan"), source = name)
-                        }
-                        if (subtitles.isNotEmpty()) break
-                    } catch (e: Throwable) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                    }
+            val caps = capturedCaps
+            if (caps != null) {
+                for (i in 0 until caps.length()) {
+                    val c = caps.optJSONObject(i) ?: continue
+                    val url = c.optString("url").ifBlank { c.optString("captionUrl") }
+                    if (url.isBlank()) continue
+                    val label = c.optString("lanName").ifBlank { c.optString("lan").ifBlank { "Subtitle" } }
+                    subtitles += SubtitleOption(label, url, language = c.optString("lan"), source = name)
                 }
-            } catch (e: Throwable) { /* ignore */ }
+            }
 
             val chosen = qualities.first()
             val playbackHeaders = mapOf("Referer" to "https://${MOVIEBOX_HOSTS.first()}/", "User-Agent" to MOVIEBOX_UA)
