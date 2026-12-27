@@ -923,7 +923,7 @@ export default {
   // web BFF which only returns trailers/ads.
   async extractMovieBoxMobile(title, isMovie, season, episode) {
     const SECRET_KEY_B64 = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O";
-    const MOBILE_HOSTS = ["api3-8.aoneroom.com", "api3.aoneroom.com"];
+    const MOBILE_HOSTS = ["api6.aoneroom.com", "api5.aoneroom.com", "api4sg.aoneroom.com", "api3.aoneroom.com", "api.inmoviebox.com"];
     const CLIENT_INFO = JSON.stringify({
       package_name: "com.community.oneroom",
       version_name: "1.0.0",
@@ -1059,7 +1059,7 @@ export default {
     for (const host of MOBILE_HOSTS) {
       try {
         const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/search", "POST", null, { keyword, page: 1, perPage: 12 }, authToken);
-        const items = (data && data.data && data.data.items) || data.items || [];
+        const items = (data && data.data && (data.data.list || data.data.items)) || data.list || data.items || [];
         for (const item of items) {
           if (Number(item.subjectType) !== wantedType) continue;
           if (item.hasResource === false) continue;

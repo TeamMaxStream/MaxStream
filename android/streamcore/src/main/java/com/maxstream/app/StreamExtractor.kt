@@ -145,7 +145,7 @@ class StreamExtractor(private val context: Context) {
         @Volatile private var nimbusGuestTokenExpiresAt = 0L
         private const val MOVIEBOX_RELAY = "https://media-proxy-vercel.vercel.app/api/relay-node"
         private const val MOVIEBOX_SECRET_B64 = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
-        private val MOVIEBOX_HOSTS = listOf("api3-8.aoneroom.com", "api3.aoneroom.com")
+        private val MOVIEBOX_HOSTS = listOf("api6.aoneroom.com", "api5.aoneroom.com", "api4sg.aoneroom.com", "api3.aoneroom.com", "api.inmoviebox.com")
         private const val MOVIEBOX_CLIENT_INFO = "{\"package_name\":\"com.community.oneroom\",\"version_name\":\"1.0.0\",\"version_code\":1,\"os\":\"android\",\"os_version\":\"13\",\"install_ch\":\"ps\",\"device_id\":\"maxstream\",\"install_store\":\"ps\",\"gaid\":\"00000000-0000-0000-0000-000000000000\",\"brand\":\"google\",\"model\":\"Pixel\",\"system_language\":\"en\",\"net\":\"NETWORK_WIFI\",\"region\":\"US\",\"timezone\":\"America/New_York\",\"sp_code\":\"40401\",\"X-Play-Mode\":\"2\"}"
         private const val MOVIEBOX_UA = "com.community.oneroom/1.0.0 (Linux; U; Android 13; en_US; Pixel; Build/TP1A.220624.014; Cronet/135.0.7012.3)"
         private val mobileTokenLock = Any()
@@ -1600,7 +1600,7 @@ class StreamExtractor(private val context: Context) {
         for (host in MOVIEBOX_HOSTS) {
             try {
                 val (data, _) = mobileFetch(host, "/wefeed-mobile-bff/subject-api/search", "POST", null, org.json.JSONObject().put("keyword", title).put("page", 1).put("perPage", 12), token)
-                val items = (data.optJSONObject("data")?.optJSONArray("items")) ?: data.optJSONArray("items") ?: org.json.JSONArray()
+                val items = (data.optJSONObject("data")?.optJSONArray("list")) ?: data.optJSONObject("data")?.optJSONArray("items") ?: data.optJSONArray("list") ?: data.optJSONArray("items") ?: org.json.JSONArray()
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
                     if (item.optInt("subjectType") != wantedType) continue

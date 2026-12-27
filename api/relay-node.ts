@@ -6,7 +6,11 @@ const ALLOWED: Record<string, { profile: string; pathPrefixes: string[] }> = {
   "vixsrc.to": { profile: "vixsrc", pathPrefixes: ["/"] },
   "h5-api.aoneroom.com": { profile: "nimbus", pathPrefixes: ["/wefeed-h5api-bff/"] },
   "api3.aoneroom.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
-  "api3-8.aoneroom.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
+  "api4.aoneroom.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
+  "api4sg.aoneroom.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
+  "api5.aoneroom.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
+  "api6.aoneroom.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
+  "api.inmoviebox.com": { profile: "moviebox", pathPrefixes: ["/wefeed-mobile-bff/"] },
   "vidsrc.buzz": { profile: "vidsrc", pathPrefixes: ["/embed/"] },
   "videm.buzz": { profile: "vidsrc", pathPrefixes: ["/embed/"] },
 };
