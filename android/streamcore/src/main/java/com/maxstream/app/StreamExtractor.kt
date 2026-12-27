@@ -143,6 +143,14 @@ class StreamExtractor(private val context: Context) {
         private val nimbusTokenLock = Any()
         @Volatile private var nimbusGuestToken = ""
         @Volatile private var nimbusGuestTokenExpiresAt = 0L
+        private const val MOVIEBOX_RELAY = "https://media-proxy-vercel.vercel.app/api/relay-node"
+        private const val MOVIEBOX_SECRET_B64 = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
+        private val MOVIEBOX_HOSTS = listOf("api3-8.aoneroom.com", "api3.aoneroom.com")
+        private const val MOVIEBOX_CLIENT_INFO = "{\"package_name\":\"com.community.oneroom\",\"version_name\":\"1.0.0\",\"version_code\":1,\"os\":\"android\",\"os_version\":\"13\",\"install_ch\":\"ps\",\"device_id\":\"maxstream\",\"install_store\":\"ps\",\"gaid\":\"00000000-0000-0000-0000-000000000000\",\"brand\":\"google\",\"model\":\"Pixel\",\"system_language\":\"en\",\"net\":\"NETWORK_WIFI\",\"region\":\"US\",\"timezone\":\"America/New_York\",\"sp_code\":\"40401\",\"X-Play-Mode\":\"2\"}"
+        private const val MOVIEBOX_UA = "com.community.oneroom/1.0.0 (Linux; U; Android 13; en_US; Pixel; Build/TP1A.220624.014; Cronet/135.0.7012.3)"
+        private val mobileTokenLock = Any()
+        @Volatile private var mobileAuthToken = ""
+        @Volatile private var mobileAuthTokenExpiresAt = 0L
         private val NET_MIRROR_LANGUAGE_CODES = mapOf(
             "arabic" to "ar", "bengali" to "bn", "chinese" to "zh", "dutch" to "nl",
             "english" to "en", "filipino" to "fil", "french" to "fr", "german" to "de",
@@ -1134,90 +1142,109 @@ class StreamExtractor(private val context: Context) {
         }
     }
 
-    /** Nimbus (moviebox01.com) play endpoint -> signed MP4 qualities. */
+    /** Nimbus (MovieBox mobile V3) -> signed MP4 qualities. */
     private inner class NimbusExtractor : HostExtractor {
         override val name = "Nimbus"
 
         override fun supports(server: StreamServer): Boolean =
-            host(server.url).endsWith("moviebox01.com")
+            server.url.startsWith("moviebox://")
 
-        override suspend fun extract(server: StreamServer): ExtractionResult {
-            val uri = URI(server.url)
-            val detailPath = uri.path.orEmpty().substringAfter("/detail/", "").trim('/')
+        override suspend fun extract(server: StreamServer): ExtractionResult = withContext(Dispatchers.IO) {
+            val uri = java.net.URI(server.url)
+            val subjectId = uri.host.orEmpty()
             val query = uri.query.orEmpty()
             fun param(key: String): String = query.split("&").mapNotNull { part ->
                 val idx = part.indexOf('=')
-                if (idx > 0 && part.substring(0, idx) == key) part.substring(idx + 1) else null
+                if (idx > 0 && part.substring(0, idx) == key) java.net.URLDecoder.decode(part.substring(idx + 1), Charsets.UTF_8.name()) else null
             }.firstOrNull().orEmpty()
-            val subjectId = param("subjectId")
-            val se = param("se").ifBlank { "0" }
-            val ep = param("ep").ifBlank { "0" }
-            require(subjectId.isNotBlank() && detailPath.isNotBlank()) { "Nimbus server URL is incomplete" }
+            val se = param("se").ifBlank { "0" }.toIntOrNull() ?: 0
+            val ep = param("ep").ifBlank { "0" }.toIntOrNull() ?: 0
+            require(subjectId.isNotBlank()) { "Nimbus server URL is incomplete" }
 
-            val playUrl = "$NIMBUS_API/wefeed-h5api-bff/subject/play" +
-                "?subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath&streamSignType=0"
-            val json = getJson(
-                playUrl,
-                mapOf(
-                    "Accept" to "application/json",
-                    "Referer" to "$NIMBUS_SITE/detail/$detailPath",
-                    "X-Request-Lang" to "en",
-                    "X-Client-Info" to "{\"timezone\":\"UTC\"}",
-                ),
-            )
-            require(json.optInt("code") == 0) {
-                "Nimbus play failed: ${json.optString("message")}"
-            }
-            val data = json.optJSONObject("data") ?: error("Nimbus returned no play data")
-            val streams = data.optJSONArray("streams") ?: JSONArray()
+            val token = mobileAuthToken.ifBlank { mobileBootstrapToken() }
+            require(token.isNotBlank()) { "MovieBox token unavailable" }
+
+            // Fetch resource pack (all resolutions).
+            val resolutions = listOf(1080, 720, 480, 360)
+            val seen = mutableSetOf<String>()
             val options = mutableListOf<QualityOption>()
-            val seen = mutableSetOf<Int>()
-            for (i in 0 until streams.length()) {
-                val item = streams.optJSONObject(i) ?: continue
-                if (item.optBoolean("vipLocked", false)) continue
-                val url = item.optString("url")
-                if (url.isBlank()) continue
-                val height = item.optString("resolutions").takeWhile { it.isDigit() }.toIntOrNull() ?: 0
-                if (height > 0 && !seen.add(height)) continue
-                options += QualityOption(
-                    if (height > 0) "${height}p" else "Auto",
-                    url,
-                    height,
-                    item.optString("codecName").ifBlank { "h264" },
-                )
-            }
-            require(options.isNotEmpty()) { "Nimbus returned no playable MP4 streams" }
-            val qualities = options.sortedByDescending { it.height }
-            // Fetch caption tracks from the download endpoint (the play endpoint
-            // does not carry subtitles).
-            val captions = runCatching {
-                val downloadUrl = "$NIMBUS_API/wefeed-h5api-bff/subject/download" +
-                    "?subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath"
-                getJson(
-                    downloadUrl,
-                    mapOf(
-                        "Accept" to "application/json",
-                        "Referer" to "$NIMBUS_SITE/detail/$detailPath",
-                        "X-Request-Lang" to "en",
-                        "X-Client-Info" to "{\"timezone\":\"UTC\"}",
-                    ),
-                ).optJSONObject("data")?.optJSONArray("captions") ?: JSONArray()
-            }.getOrDefault(JSONArray())
-            val subtitles = buildList {
-                for (i in 0 until captions.length()) {
-                    val c = captions.optJSONObject(i) ?: continue
-                    val url = c.optString("url")
-                    if (url.isBlank()) continue
-                    val label = c.optString("lanName").ifBlank { c.optString("lan").ifBlank { "Subtitle" } }
-                    add(SubtitleOption(label, url, language = c.optString("lan"), source = name))
+            outer@ for (host in MOVIEBOX_HOSTS) {
+                for (resolution in resolutions) {
+                    try {
+                        val (data, fresh) = mobileFetch(
+                            host,
+                            "/wefeed-mobile-bff/subject-api/resource",
+                            "GET",
+                            mapOf(
+                                "subjectId" to subjectId,
+                                "se" to se.toString(),
+                                "ep" to ep.toString(),
+                                "resolution" to resolution.toString(),
+                                "page" to "1",
+                                "perPage" to "10",
+                            ),
+                            null,
+                            token,
+                        )
+                        if (!fresh.isNullOrBlank()) {
+                            synchronized(mobileTokenLock) { mobileAuthToken = fresh; mobileAuthTokenExpiresAt = System.currentTimeMillis() + 12L * 60L * 60L * 1000L }
+                        }
+                        val items = (data.optJSONObject("data")?.optJSONArray("items")) ?: data.optJSONArray("items") ?: org.json.JSONArray()
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i) ?: continue
+                            val url = item.optString("resourceLink").ifBlank { item.optString("url") }.ifBlank { item.optString("downloadUrl") }
+                            if (url.isBlank() || !seen.add(url)) continue
+                            val height = resolution.takeIf { it > 0 } ?: (item.optString("resolution").toIntOrNull() ?: 0)
+                            options += QualityOption(
+                                if (height > 0) "${height}p" else "Auto",
+                                url,
+                                height,
+                                item.optString("codecName").ifBlank { "h264" },
+                            )
+                        }
+                    } catch (e: Throwable) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                    }
                 }
+                if (options.isNotEmpty()) break@outer
             }
-            // The CDN rejects any other Referer with HTTP 429/403.
-            val playbackHeaders = refererHeaders("$NIMBUS_SITE/")
-            Log.d(tag, "Nimbus resolved ${qualities.first().label} (${qualities.size} qualities) for $detailPath")
-            return ExtractionResult.Final(
+            require(options.isNotEmpty()) { "MovieBox returned no playable streams" }
+            val qualities = options.sortedByDescending { it.height }
+
+            // Captions.
+            val subtitles = mutableListOf<SubtitleOption>()
+            try {
+                for (host in MOVIEBOX_HOSTS) {
+                    try {
+                        val (data, _) = mobileFetch(
+                            host,
+                            "/wefeed-mobile-bff/subject-api/get-ext-captions",
+                            "GET",
+                            mapOf("subjectId" to subjectId, "se" to se.toString(), "ep" to ep.toString()),
+                            null,
+                            token,
+                        )
+                        val caps = (data.optJSONObject("data")?.optJSONArray("captions")) ?: data.optJSONArray("captions") ?: org.json.JSONArray()
+                        for (i in 0 until caps.length()) {
+                            val c = caps.optJSONObject(i) ?: continue
+                            val url = c.optString("url").ifBlank { c.optString("captionUrl") }
+                            if (url.isBlank()) continue
+                            val label = c.optString("lanName").ifBlank { c.optString("lan").ifBlank { "Subtitle" } }
+                            subtitles += SubtitleOption(label, url, language = c.optString("lan"), source = name)
+                        }
+                        if (subtitles.isNotEmpty()) break
+                    } catch (e: Throwable) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                    }
+                }
+            } catch (e: Throwable) { /* ignore */ }
+
+            val chosen = qualities.first()
+            val playbackHeaders = mapOf("Referer" to "https://${MOVIEBOX_HOSTS.first()}/", "User-Agent" to MOVIEBOX_UA)
+            Log.d(tag, "Nimbus resolved ${chosen.label} (${qualities.size} qualities)")
+            return@withContext ExtractionResult.Final(
                 StreamResult(
-                    url = qualities.first().url,
+                    url = chosen.url,
                     source = name,
                     type = "direct_video",
                     headers = playbackHeaders,
@@ -1366,6 +1393,239 @@ class StreamExtractor(private val context: Context) {
         }
     }
 
+    private fun md5Hex(input: String): String {
+        val bytes = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { String.format(Locale.US, "%02x", it) }
+    }
+
+    private fun mobileMd5HexBytes(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("MD5").digest(bytes)
+        return digest.joinToString("") { String.format(Locale.US, "%02x", it) }
+    }
+
+    private fun mobileClientToken(ts: Long): String {
+        val reversed = ts.toString().reversed()
+        return "$ts,${md5Hex(reversed)}"
+    }
+
+    private suspend fun mobileSignature(
+        method: String,
+        accept: String,
+        contentType: String,
+        url: String,
+        body: String?,
+        ts: Long,
+    ): String = withContext(Dispatchers.IO) {
+        val u = java.net.URL(url)
+        val path = u.path.ifBlank { "/" }
+        val query = u.query.orEmpty().split("&").filter { it.isNotBlank() }
+            .sorted().joinToString("&")
+        val canonicalUrl = if (query.isBlank()) path else "$path?$query"
+        var bodyHash = ""
+        var bodyLength = ""
+        if (body != null) {
+            val bodyBytes = body.toByteArray(Charsets.UTF_8)
+            val truncated = bodyBytes.copyOfRange(0, minOf(bodyBytes.size, 102400))
+            bodyHash = md5Hex(String(truncated, Charsets.UTF_8))
+            bodyLength = bodyBytes.size.toString()
+        }
+        val canonical = listOf(
+            method.uppercase(), accept, contentType, bodyLength, ts.toString(), bodyHash, canonicalUrl,
+        ).joinToString("\n")
+        val secretBytes = Base64.decode(MOVIEBOX_SECRET_B64, Base64.DEFAULT)
+        val mac = javax.crypto.Mac.getInstance("HmacMD5")
+        mac.init(javax.crypto.spec.SecretKeySpec(secretBytes, "HmacMD5"))
+        val sigBytes = mac.doFinal(canonical.toByteArray(Charsets.UTF_8))
+        val b64 = Base64.encodeToString(sigBytes, Base64.NO_WRAP)
+        "$ts|2|$b64"
+    }
+
+    private suspend fun mobileBootstrapToken(): String {
+        val now0 = System.currentTimeMillis()
+        if (mobileAuthToken.isNotBlank() && now0 < mobileAuthTokenExpiresAt) {
+            return mobileAuthToken
+        }
+        for (host in MOVIEBOX_HOSTS) {
+            try {
+                val url = "https://$host/wefeed-mobile-bff/tab-operating?tabId=0"
+                val ts = System.currentTimeMillis()
+                val accept = "application/json"
+                val contentType = "application/json"
+                val clientToken = mobileClientToken(ts)
+                val signature = mobileSignature("GET", accept, contentType, url, null, ts)
+                val headers = mapOf(
+                    "User-Agent" to MOVIEBOX_UA,
+                    "Accept" to accept,
+                    "Content-Type" to contentType,
+                    "X-Client-Token" to clientToken,
+                    "x-tr-signature" to signature,
+                    "X-Client-Info" to MOVIEBOX_CLIENT_INFO,
+                    "X-Client-Status" to "0",
+                    "X-Play-Mode" to "2",
+                    "X-Request-Lang" to "en",
+                )
+                val data = mobileHttpGet(url, headers)
+                val xUser = data.first
+                val token = runCatching { org.json.JSONObject(xUser).optString("token") }.getOrDefault("")
+                if (token.isNotBlank()) {
+                    mobileAuthToken = token
+                    mobileAuthTokenExpiresAt = System.currentTimeMillis() + 12L * 60L * 60L * 1000L
+                    return token
+                }
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(tag, "MovieBox bootstrap $host failed: ${e.message}")
+            }
+        }
+        return mobileAuthToken
+    }
+
+    private fun mobileHttpGet(url: String, headers: Map<String, String>): Pair<String, String> {
+        // returns (x-user header value, body)
+        requireSafeOutboundUrl(url)
+        val request = Request.Builder().url(url).apply {
+            header("User-Agent", MOVIEBOX_UA)
+            headers.forEach { (k, v) -> if (k != "User-Agent") header(k, v) }
+        }.build()
+        // direct
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful && (response.code == 403 || response.code == 407 || response.code == 440 || response.code == 530 || response.code >= 500)) {
+                    throw IllegalStateException("HTTP ${response.code}")
+                }
+                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+                val xUser = response.header("x-user").orEmpty()
+                val body = response.body?.string().orEmpty()
+                return xUser to body
+            }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(tag, "MovieBox direct failed: ${e.message}; trying relay")
+        }
+        // relay
+        val relayUrl = "$MOVIEBOX_RELAY?url=${java.net.URLEncoder.encode(url, Charsets.UTF_8.name())}"
+        val relayRequest = Request.Builder().url(relayUrl).apply {
+            header("User-Agent", MOVIEBOX_UA)
+            headers.forEach { (k, v) -> if (k != "User-Agent") header(k, v) }
+        }.build()
+        client.newCall(relayRequest).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+            val xUser = response.header("x-user").orEmpty()
+            val body = response.body?.string().orEmpty()
+            return xUser to body
+        }
+    }
+
+    private fun mobileHttpPost(url: String, headers: Map<String, String>, body: String): Pair<String, String> {
+        requireSafeOutboundUrl(url)
+        val requestBody = body.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url(url).post(requestBody).apply {
+            header("User-Agent", MOVIEBOX_UA)
+            headers.forEach { (k, v) -> if (k != "User-Agent") header(k, v) }
+        }.build()
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful && (response.code == 403 || response.code == 407 || response.code == 440 || response.code == 530 || response.code >= 500)) {
+                    throw IllegalStateException("HTTP ${response.code}")
+                }
+                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+                val xUser = response.header("x-user").orEmpty()
+                val respBody = response.body?.string().orEmpty()
+                return xUser to respBody
+            }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(tag, "MovieBox direct POST failed: ${e.message}; trying relay")
+        }
+        val relayUrl = "$MOVIEBOX_RELAY?url=${java.net.URLEncoder.encode(url, Charsets.UTF_8.name())}"
+        val relayRequestBody = body.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val relayRequest = Request.Builder().url(relayUrl).post(relayRequestBody).apply {
+            header("User-Agent", MOVIEBOX_UA)
+            headers.forEach { (k, v) -> if (k != "User-Agent") header(k, v) }
+        }.build()
+        client.newCall(relayRequest).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+            val xUser = response.header("x-user").orEmpty()
+            val respBody = response.body?.string().orEmpty()
+            return xUser to respBody
+        }
+    }
+
+    private suspend fun mobileFetch(
+        host: String,
+        path: String,
+        method: String,
+        params: Map<String, String>? = null,
+        body: org.json.JSONObject? = null,
+        authToken: String? = null,
+    ): Pair<org.json.JSONObject, String?> = withContext(Dispatchers.IO) {
+        val base = "https://$host"
+        val urlBuilder = StringBuilder(base).append(path)
+        if (params != null && params.isNotEmpty()) {
+            urlBuilder.append("?")
+            urlBuilder.append(params.entries.joinToString("&") { (k, v) ->
+                "${java.net.URLEncoder.encode(k, Charsets.UTF_8.name())}=${java.net.URLEncoder.encode(v, Charsets.UTF_8.name())}"
+            })
+        }
+        val fullUrl = urlBuilder.toString()
+        val ts = System.currentTimeMillis()
+        val accept = "application/json"
+        val contentType = if (body != null) "application/json; charset=utf-8" else "application/json"
+        val bodyStr = body?.toString()
+        val clientToken = mobileClientToken(ts)
+        val signature = mobileSignature(method, accept, contentType, fullUrl, bodyStr, ts)
+        val headers = mutableMapOf(
+            "User-Agent" to MOVIEBOX_UA,
+            "Accept" to accept,
+            "Content-Type" to contentType,
+            "X-Client-Token" to clientToken,
+            "x-tr-signature" to signature,
+            "X-Client-Info" to MOVIEBOX_CLIENT_INFO,
+            "X-Client-Status" to "0",
+            "X-Play-Mode" to "2",
+            "X-Request-Lang" to "en",
+        )
+        if (!authToken.isNullOrBlank()) headers["Authorization"] = "Bearer $authToken"
+
+        val (xUser, respBody) = if (method.equals("POST", true)) {
+            mobileHttpPost(fullUrl, headers, bodyStr ?: "")
+        } else {
+            mobileHttpGet(fullUrl, headers)
+        }
+        var freshToken: String? = null
+        if (xUser.isNotBlank()) {
+            freshToken = runCatching { org.json.JSONObject(xUser).optString("token") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+        }
+        val data = org.json.JSONObject(respBody.ifBlank { "{}" })
+        return@withContext data to freshToken
+    }
+
+    private suspend fun findMobileSubject(title: String, isMovie: Boolean): org.json.JSONObject? {
+        val token = mobileBootstrapToken()
+        if (token.isBlank()) return null
+        val wantedType = if (isMovie) 1 else 2
+        var best: org.json.JSONObject? = null
+        for (host in MOVIEBOX_HOSTS) {
+            try {
+                val (data, _) = mobileFetch(host, "/wefeed-mobile-bff/subject-api/search", "POST", null, org.json.JSONObject().put("keyword", title).put("page", 1).put("perPage", 12), token)
+                val items = (data.optJSONObject("data")?.optJSONArray("items")) ?: data.optJSONArray("items") ?: org.json.JSONArray()
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    if (item.optInt("subjectType") != wantedType) continue
+                    if (item.optBoolean("hasResource", true) == false) continue
+                    if (best == null) best = item
+                    else if (item.optString("title").equals(title, true)) { best = item; break }
+                }
+                if (best != null) break
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(tag, "MovieBox search $host failed: ${e.message}")
+            }
+        }
+        return best
+    }
+
     private fun nimbusNormalizeTitle(value: String): String =
         value.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), " ").trim()
 
@@ -1457,24 +1717,20 @@ class StreamExtractor(private val context: Context) {
         override val name = "Nimbus"
 
         override suspend fun getServers(request: MediaRequest): List<StreamServer> {
-            // The Nimbus web BFF only returns a ~23s trailer/ad. Full streams
-            // require the mobile V3 API, which is called server-side by the
-            // MaxStream API instead. Disable the local web-BFF path so it can
-            // never surface a trailer as if it were the full movie.
-            return emptyList()
             val item = withContext(Dispatchers.IO) {
-                runCatching { findNimbusSubject(request.title, request.isMovie) }.getOrNull()
+                runCatching { findMobileSubject(request.title, request.isMovie) }.getOrNull()
             } ?: return emptyList()
-            val subjectId = item.optString("subjectId")
+            val subjectId = item.optString("subjectId").ifBlank { item.optString("id") }
             val detailPath = item.optString("detailPath")
-            if (subjectId.isBlank() || detailPath.isBlank()) return emptyList()
+            if (subjectId.isBlank()) return emptyList()
             val se = if (request.isMovie) 0 else request.season
             val ep = if (request.isMovie) 0 else request.episode
+            val token = mobileAuthToken
             return listOf(
                 StreamServer(
                     "Nimbus",
-                    "$NIMBUS_SITE/detail/$detailPath?subjectId=$subjectId&se=$se&ep=$ep",
-                    refererHeaders("$NIMBUS_SITE/"),
+                    "moviebox://$subjectId?se=$se&ep=$ep&title=${java.net.URLEncoder.encode(request.title, Charsets.UTF_8.name())}",
+                    refererHeaders("$NIMBUS_SITE/") + (if (token.isNotBlank()) mapOf("Authorization" to "Bearer $token") else emptyMap()),
                 ),
             )
         }
