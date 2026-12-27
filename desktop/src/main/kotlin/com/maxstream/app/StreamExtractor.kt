@@ -3921,6 +3921,8 @@ class StreamExtractor(private val context: Context) {
                         for (i in 0 until items.length()) {
                             val item = items.optJSONObject(i) ?: continue
                             val url = item.optString("resourceLink").ifBlank { item.optString("url") }.ifBlank { item.optString("downloadUrl") }
+                            // Block MovieBox 23s "update your app" decoy clips.
+                            if (url.contains("macdn.aoneroom.com") || url.contains("b164fbfb4347792950bdfbfb563d39d9") || url.contains("/other/2026/09/")) continue
                             if (url.isBlank() || !seen.add(url)) continue
                             val height = resolution.takeIf { it > 0 } ?: (item.optString("resolution").toIntOrNull() ?: 0)
                             options += QualityOption(

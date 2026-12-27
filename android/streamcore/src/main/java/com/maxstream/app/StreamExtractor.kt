@@ -1164,60 +1164,88 @@ class StreamExtractor(private val context: Context) {
             val token = mobileAuthToken.ifBlank { mobileBootstrapToken() }
             require(token.isNotBlank()) { "MovieBox token unavailable" }
 
-            // Fetch resource pack (all resolutions).
-            val resolutions = listOf(1080, 720, 480, 360)
-            val seen = mutableSetOf<String>()
-            val options = mutableListOf<QualityOption>()
-            var capturedCaps: org.json.JSONArray? = null
-            outer@ for (host in MOVIEBOX_HOSTS) {
-                for (resolution in resolutions) {
-                    try {
-                        val (data, fresh) = mobileFetch(
-                            host,
-                            "/wefeed-mobile-bff/subject-api/resource",
-                            "GET",
-                            mapOf(
-                                "subjectId" to subjectId,
-                                "se" to se.toString(),
-                                "ep" to ep.toString(),
-                                "resolution" to resolution.toString(),
-                                "page" to "1",
-                                "perPage" to "10",
-                            ),
-                            null,
-                            token,
-                        )
-                        if (!fresh.isNullOrBlank()) {
-                            synchronized(mobileTokenLock) { mobileAuthToken = fresh; mobileAuthTokenExpiresAt = System.currentTimeMillis() + 12L * 60L * 60L * 1000L }
-                        }
-                        val items = (data.optJSONObject("data")?.optJSONArray("list")) ?: data.optJSONObject("data")?.optJSONArray("items") ?: data.optJSONArray("list") ?: data.optJSONArray("items") ?: org.json.JSONArray()
-                        if (capturedCaps == null) {
-                            val first = items.optJSONObject(0)
-                            val caps = first?.optJSONArray("extCaptions")
-                            if (caps != null && caps.length() > 0) capturedCaps = caps
-                        }
-                        for (i in 0 until items.length()) {
-                            val item = items.optJSONObject(i) ?: continue
-                            val url = item.optString("resourceLink").ifBlank { item.optString("url") }.ifBlank { item.optString("downloadUrl") }
-                            if (url.isBlank() || !seen.add(url)) continue
-                            val height = resolution.takeIf { it > 0 } ?: (item.optString("resolution").toIntOrNull() ?: 0)
-                            options += QualityOption(
-                                if (height > 0) "${height}p" else "Auto",
-                                url,
-                                height,
-                                item.optString("codecName").ifBlank { "h264" },
-                            )
-                        }
-                    } catch (e: Throwable) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                    }
-                }
-                if (options.isNotEmpty()) break@outer
-            }
-            require(options.isNotEmpty()) { "MovieBox returned no playable streams" }
-            val qualities = options.sortedByDescending { it.height }
+            // Playback page (referer) for play-info request.
+            val webBase = "https://moviebox.ph"
+            val referer = "$webBase/"
 
-            // Captions (from resource item extCaptions).
+            // Fetch play-info (mobile V3) which carries the signed stream list.
+            // The raw `resourceLink`/`play-info` URLs for guest identities are
+            // 23s "update your app" decoys; filter them out so Nimbus never
+            // hands a trailer to the player.
+            val playParams = mapOf(
+                "subjectId" to subjectId,
+                "se" to se.toString(),
+                "ep" to ep.toString(),
+                "streamSignType" to "1",
+                "supportCodecs[hevc]" to "1",
+                "supportCodecs[h264]" to "1",
+            )
+            val (playData, freshPlay) = mobileFetch(
+                MOVIEBOX_HOSTS.first(),
+                "/wefeed-mobile-bff/subject-api/play-info",
+                "GET",
+                playParams,
+                null,
+                token,
+            )
+            if (!freshPlay.isNullOrBlank()) {
+                synchronized(mobileTokenLock) { mobileAuthToken = freshPlay; mobileAuthTokenExpiresAt = System.currentTimeMillis() + 12L * 60L * 60L * 1000L }
+            }
+            val pd = playData
+
+            val streamsArr = (pd?.optJSONObject("data")?.optJSONArray("streams"))
+                ?: pd?.optJSONArray("streams")
+                ?: org.json.JSONArray()
+
+            data class RawStream(val url: String, val signCookie: String, val duration: Int, val resolutions: String, val codec: String, val id: String)
+            val rawStreams = mutableListOf<RawStream>()
+            for (i in 0 until streamsArr.length()) {
+                val s = streamsArr.optJSONObject(i) ?: continue
+                val u = s.optString("url").ifBlank { s.optString("resourceLink") }.ifBlank { s.optString("playUrl") }
+                rawStreams += RawStream(
+                    url = u,
+                    signCookie = s.optString("signCookie"),
+                    duration = s.optInt("duration", 0),
+                    resolutions = s.optString("resolutions").ifBlank { s.optString("resolution") },
+                    codec = s.optString("codecName").ifBlank { "h264" },
+                    id = s.optString("id"),
+                )
+            }
+
+            // Extract real (non-decoy) stream URL from signCookie when present.
+            val realUrls = mutableListOf<Pair<String, RawStream>>()
+            for (rs in rawStreams) {
+                val policyUrl = extractPolicyResource(rs.signCookie)
+                val finalUrl = policyUrl ?: rs.url
+                // Decoy filters (per MovieBox spec).
+                if (finalUrl.contains("b164fbfb4347792950bdfbfb563d39d9")) continue
+                if (rs.url.contains("/other/2026/09/")) continue
+                val host = try { java.net.URI(finalUrl).host.orEmpty() } catch (e: Throwable) { "" }
+                if (host == "macdn.aoneroom.com") continue
+                if (rs.duration in 1..119) continue
+                if (finalUrl.isBlank()) continue
+                realUrls += finalUrl to rs
+            }
+            require(realUrls.isNotEmpty()) { "MovieBox returned no playable streams" }
+
+            // Captions: keep using resource endpoint extCaptions (best effort).
+            var capturedCaps: org.json.JSONArray? = null
+            try {
+                val (rdata, _) = mobileFetch(
+                    MOVIEBOX_HOSTS.first(),
+                    "/wefeed-mobile-bff/subject-api/resource",
+                    "GET",
+                    mapOf("subjectId" to subjectId, "se" to se.toString(), "ep" to ep.toString(), "resolution" to "1080", "page" to "1", "perPage" to "10"),
+                    null,
+                    token,
+                )
+                val items = (rdata.optJSONObject("data")?.optJSONArray("list")) ?: rdata.optJSONObject("data")?.optJSONArray("items") ?: rdata.optJSONArray("list") ?: rdata.optJSONArray("items") ?: org.json.JSONArray()
+                if (items.length() > 0) {
+                    val caps = items.optJSONObject(0)?.optJSONArray("extCaptions")
+                    if (caps != null && caps.length() > 0) capturedCaps = caps
+                }
+            } catch (e: Throwable) { /* ignore */ }
+
             val subtitles = mutableListOf<SubtitleOption>()
             val caps = capturedCaps
             if (caps != null) {
@@ -1230,8 +1258,25 @@ class StreamExtractor(private val context: Context) {
                 }
             }
 
+            // Build qualities from real streams.
+            val seen = mutableSetOf<String>()
+            val options = mutableListOf<QualityOption>()
+            for ((finalUrl, rs) in realUrls) {
+                if (!seen.add(finalUrl)) continue
+                val height = (rs.resolutions.split(",").firstOrNull()?.trim()?.toIntOrNull())
+                    ?: (rs.resolutions.toIntOrNull() ?: 0)
+                options += QualityOption(
+                    if (height > 0) "${height}p" else "Auto",
+                    finalUrl,
+                    height,
+                    rs.codec,
+                )
+            }
+            val qualities = options.sortedByDescending { it.height }
+            require(qualities.isNotEmpty()) { "MovieBox returned no playable streams" }
+
             val chosen = qualities.first()
-            val playbackHeaders = mapOf("Referer" to "https://${MOVIEBOX_HOSTS.first()}/", "User-Agent" to MOVIEBOX_UA)
+            val playbackHeaders = mapOf("Referer" to referer, "User-Agent" to MOVIEBOX_UA, "Origin" to webBase)
             Log.d(tag, "Nimbus resolved ${chosen.label} (${qualities.size} qualities)")
             return@withContext ExtractionResult.Final(
                 StreamResult(
@@ -1540,6 +1585,46 @@ class StreamExtractor(private val context: Context) {
             val respBody = response.body?.string().orEmpty()
             return xUser to respBody
         }
+    }
+
+    private fun extractPolicyResource(signCookie: String): String? {
+        if (signCookie.isBlank()) return null
+        // Edge-Cache-Cookie=urlprefix=<base64>
+        val edgeMatch = Regex("Edge-Cache-Cookie=urlprefix=([^:;\\s]+)").find(signCookie)
+        if (edgeMatch != null) {
+            try {
+                val std = edgeMatch.groupValues[1].replace("_", "/").replace("-", "+")
+                val rem = (4 - (std.length % 4)) % 4
+                val padded = std + "=".repeat(rem)
+                val decoded = android.util.Base64.decode(padded, android.util.Base64.DEFAULT)
+                val str = String(decoded, Charsets.UTF_8).trimEnd('/')
+                if (str.isNotBlank()) return "$str/index.mpd"
+            } catch (e: Throwable) { /* ignore */ }
+        }
+        val cfMatch = Regex("CloudFront-Policy=([^;]+)").find(signCookie)
+        if (cfMatch != null) {
+            try {
+                var raw = cfMatch.groupValues[1]
+                for (transform in listOf("cf", "std")) {
+                    try {
+                        var b = if (transform == "cf") raw.replace("-", "+").replace("~", "/").replace("_", "=") else raw
+                        val rem = (-b.length % 4 + 4) % 4
+                        b += "=".repeat(rem)
+                        val data = org.json.JSONObject(String(android.util.Base64.decode(b, android.util.Base64.DEFAULT), Charsets.UTF_8))
+                        val stmts = data.optJSONArray("Statement")
+                        if (stmts != null) {
+                            for (i in 0 until stmts.length()) {
+                                val res = stmts.optJSONObject(i)?.optString("Resource")
+                                if (!res.isNullOrBlank()) {
+                                    return res.trimEnd('*').trimEnd('/') + "/index.mpd"
+                                }
+                            }
+                        }
+                    } catch (e: Throwable) { /* try next */ }
+                }
+            } catch (e: Throwable) { /* ignore */ }
+        }
+        return null
     }
 
     private suspend fun mobileFetch(

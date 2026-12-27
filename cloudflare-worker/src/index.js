@@ -992,7 +992,7 @@ export default {
       return `${ts}|2|${b64Encode(mac)}`;
     }
 
-    async function mobileFetch(host, path, method, params, body, authToken) {
+    async function mobileFetch(host, path, method, params, body, authToken, extraHeaders = {}) {
       const base = `https://${host}`;
       const url = new URL(path, base);
       if (params) for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
@@ -1017,6 +1017,7 @@ export default {
         "X-Request-Lang": "en",
       };
       if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
+      Object.assign(headers, extraHeaders);
 
       // Try direct first; fall back to relay-node if Cloudflare IPs are blocked.
       let res;
@@ -1075,50 +1076,98 @@ export default {
     const detailPath = best.detailPath || "";
     if (!subjectId) throw new Error("MovieBox returned incomplete subject");
 
-    // Fetch resource pack (all resolutions).
+    // Fetch play-info (mobile V3) with proper headers; filter out 23s decoys.
     const se = isMovie ? 0 : season;
     const ep = isMovie ? 0 : episode;
-    const resolutions = [360, 480, 720, 1080];
+    const webBase = "https://moviebox.ph";
+    const playbackHeaders = { "Origin": webBase, "Referer": `${webBase}/`, "x-vip-restrict": "0", "x-no-high-risk-restrict": "0" };
+    let playData = null;
+    for (const host of MOBILE_HOSTS) {
+      try {
+        const r = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/play-info", "GET", { subjectId, se, ep, streamSignType: 1, "supportCodecs[hevc]": 1, "supportCodecs[h264]": 1 }, null, authToken, playbackHeaders);
+        if (r && r.data) { playData = r.data; if (r.freshToken) authToken = r.freshToken; break; }
+      } catch (e) { /* try next */ }
+    }
+    const streamsArr = (playData && playData.data && playData.data.streams) || (playData && playData.streams) || [];
+
+    function extractPolicyResource(signCookie) {
+      if (!signCookie) return null;
+      const edgeMatch = signCookie.match(/Edge-Cache-Cookie=urlprefix=([^:;\s]+)/);
+      if (edgeMatch) {
+        try {
+          let std = edgeMatch[1].replace(/_/g, "/").replace(/-/g, "+");
+          const rem = (4 - (std.length % 4)) % 4;
+          if (rem > 0) std += "=".repeat(rem);
+          const decoded = atob(std).replace(/\/+$/, "");
+          if (decoded) return `${decoded}/index.mpd`;
+        } catch (_) {}
+      }
+      const cfMatch = signCookie.match(/CloudFront-Policy=([^;]+)/);
+      if (cfMatch) {
+        try {
+          let raw = cfMatch[1];
+          for (const transform of ["cf", "std"]) {
+            try {
+              let b = transform === "cf" ? raw.replace(/-/g, "+").replace(/~/g, "/").replace(/_/g, "=") : raw;
+              const rem = (-b.length % 4 + 4) % 4;
+              if (rem > 0) b += "=".repeat(rem);
+              const json = JSON.parse(atob(b));
+              const stmts = json && json.Statement;
+              if (Array.isArray(stmts)) {
+                for (const st of stmts) {
+                  const res = st && st.Resource;
+                  if (res) return String(res).replace(/[\*\/]+$/, "") + "/index.mpd";
+                }
+              }
+            } catch (_) {}
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+
     const seen = new Set();
     const options = [];
-    let capturedCaps = null;
-    for (const host of MOBILE_HOSTS) {
-      for (const resolution of resolutions) {
-        try {
-          const { data } = await mobileFetch(host, "/wefeed-mobile-bff/subject-api/resource", "GET", { subjectId, se, ep, resolution, page: 1, perPage: 10 }, null, authToken);
-          const items = (data && data.data && (data.data.list || data.data.items)) || data.list || data.items || [];
-          if (!capturedCaps && items.length) {
-            const first = items[0];
-            if (Array.isArray(first.extCaptions) && first.extCaptions.length) capturedCaps = first.extCaptions;
-          }
-          for (const item of items) {
-            const url = item.resourceLink || item.url || item.downloadUrl || "";
-            if (!url || seen.has(url)) continue;
-            seen.add(url);
-            const height = resolution || parseInt(String(item.resolution || ""), 10) || 0;
-            options.push({
-              label: height > 0 ? `${height}p` : "Auto",
-              url,
-              height,
-              codec: item.codecName || "h264",
-            });
-          }
-        } catch (e) { /* try next */ }
-      }
-      if (options.length > 0) break;
+    for (const s of streamsArr) {
+      const rawUrl = s.url || s.resourceLink || s.playUrl || "";
+      const signCookie = s.signCookie || "";
+      const policyUrl = extractPolicyResource(signCookie);
+      const finalUrl = policyUrl || rawUrl;
+      if (!finalUrl) continue;
+      if (finalUrl.includes("b164fbfb4347792950bdfbfb563d39d9")) continue;
+      if (rawUrl.includes("/other/2026/09/")) continue;
+      let host = "";
+      try { host = new URL(finalUrl).host; } catch (_) {}
+      if (host === "macdn.aoneroom.com") continue;
+      const dur = Number(s.duration || 0);
+      if (dur >= 1 && dur <= 119) continue;
+      if (seen.has(finalUrl)) continue;
+      seen.add(finalUrl);
+      const height = parseInt(String(s.resolutions || s.resolution || "").split(",")[0], 10) || 0;
+      options.push({
+        label: height > 0 ? `${height}p` : "Auto",
+        url: finalUrl,
+        height,
+        codec: s.codecName || "h264",
+      });
     }
     if (options.length === 0) throw new Error("MovieBox returned no playable streams");
     options.sort((a, b) => b.height - a.height);
 
-    // Captions (from resource item extCaptions).
+    // Captions (best effort from resource endpoint extCaptions).
     const subtitles = [];
-    if (capturedCaps) {
-      for (const c of capturedCaps) {
-        const url = c.url || c.captionUrl || "";
-        if (!url) continue;
-        subtitles.push({ language: c.lanName || c.lan || "Subtitle", url });
+    try {
+      const { data: rdata } = await mobileFetch(MOBILE_HOSTS[0], "/wefeed-mobile-bff/subject-api/resource", "GET", { subjectId, se, ep, resolution: 1080, page: 1, perPage: 10 }, null, authToken);
+      const items = (rdata && rdata.data && (rdata.data.list || rdata.data.items)) || rdata.list || rdata.items || [];
+      const caps = items.length ? items[0].extCaptions : null;
+      if (Array.isArray(caps)) {
+        for (const c of caps) {
+          const url = c.url || c.captionUrl || "";
+          if (!url) continue;
+          subtitles.push({ language: c.lanName || c.lan || "Subtitle", url });
+        }
       }
-    }
+    } catch (e) { /* ignore */ }
 
     const chosen = options[0];
     return {
