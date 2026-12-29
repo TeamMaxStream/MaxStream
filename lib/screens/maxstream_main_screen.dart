@@ -278,65 +278,99 @@ class _MaxStreamMainScreenState extends State<MaxStreamMainScreen>
 
   Widget _buildNavBar() {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final icons = [
-      Icons.home,
-      Icons.explore,
-      Icons.search,
-      Icons.tv,
-      Icons.library_books,
+    final width = MediaQuery.of(context).size.width;
+    final items = const [
+      (Icons.home_rounded, 'Home'),
+      (Icons.explore_rounded, 'Explore'),
+      (Icons.search_rounded, 'Search'),
+      (Icons.tv_rounded, 'Series'),
+      (Icons.collections_bookmark_rounded, 'Library'),
     ];
+    final sideMargin = width < 380 ? 12.0 : 20.0;
 
     return Positioned(
-      left: MediaQuery.of(context).size.width * 0.15,
-      right: MediaQuery.of(context).size.width * 0.15,
-      bottom: bottomPadding + 10,
+      left: sideMargin,
+      right: sideMargin,
+      bottom: bottomPadding + 14,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(30),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: Container(
-            height: 52,
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(24),
+              color: const Color(0xFF141414).withValues(alpha: 0.82),
+              borderRadius: BorderRadius.circular(30),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.2),
+                color: Colors.white.withValues(alpha: 0.14),
                 width: 1,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
+                  color: Colors.black.withValues(alpha: 0.5),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(icons.length, (i) {
+              children: List.generate(items.length, (i) {
                 final isSelected = _currentIndex == i;
-                return GestureDetector(
-                  onTap: () => setState(() => _currentIndex = i),
-                  behavior: HitTestBehavior.opaque,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeInOut,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? KidsTheme.navSelected.withValues(alpha: 0.2)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      icons[i],
-                      size: 22,
-                      color: isSelected
-                          ? KidsTheme.navSelected
-                          : KidsTheme.navUnselected,
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _currentIndex = i);
+                    },
+                    behavior: HitTestBehavior.opaque,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: isSelected ? 9 : 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? KidsTheme.navSelected.withValues(alpha: 0.18)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(22),
+                        border: isSelected
+                            ? Border.all(
+                                color: KidsTheme.navSelected.withValues(
+                                  alpha: 0.35,
+                                ),
+                                width: 1,
+                              )
+                            : null,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            items[i].$1,
+                            size: 22,
+                            color: isSelected
+                                ? KidsTheme.navSelected
+                                : KidsTheme.navUnselected,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            items[i].$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: isSelected
+                                  ? KidsTheme.navSelected
+                                  : KidsTheme.navUnselected,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );

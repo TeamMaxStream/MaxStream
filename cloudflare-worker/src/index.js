@@ -123,6 +123,17 @@ export default {
       return this.handleHealth(url, corsHeaders, env);
     }
 
+    if (url.pathname === "/v1/geo") {
+      const country = (request.cf && request.cf.country) || "";
+      return new Response(JSON.stringify({ country }), {
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     if (url.pathname === "/api/extract" || url.pathname === "/v1/stream") {
       return this.handleExtract(url, corsHeaders, env, url.origin);
     }

@@ -16,6 +16,7 @@ import '../screens/provider_health_screen.dart';
 import '../screens/updates_screen.dart';
 import '../screens/subtitle_settings_screen.dart';
 import '../screens/downloads_settings_screen.dart';
+import '../screens/usage_analytics_screen.dart';
 
 import '../widgets/profile_avatar.dart';
 
@@ -31,6 +32,65 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
   String _userEmail = 'user@maxstream.app';
   final UserService _userService = UserService();
   bool _biometricEnabled = false;
+  final GlobalKey<NavigatorState> _rightNavKey = GlobalKey<NavigatorState>();
+
+  void _pushScreen(BuildContext context, Widget page) {
+    final right = _rightNavKey.currentState;
+    if (right != null) {
+      right.push(MaterialPageRoute(builder: (_) => page));
+    } else {
+      Navigator.push(
+        context,
+        PageRouteBuilder(
+          pageBuilder: (_, _, _) => page,
+          transitionsBuilder: (context, animation, _, child) => SlideTransition(
+            position:
+                Tween<Offset>(
+                  begin: const Offset(1.0, 0.0),
+                  end: Offset.zero,
+                ).animate(
+                  CurvedAnimation(parent: animation, curve: Curves.fastOutSlowIn),
+                ),
+            child: child,
+          ),
+          transitionDuration: const Duration(milliseconds: 250),
+        ),
+      );
+    }
+  }
+
+  /// Left navigation panel (used as the full body on phones, and as the left
+  /// column in the two-panel layout on tablets).
+  Widget _buildLeftPanel() {
+    return Column(
+      children: [
+        _buildUserSection(),
+        const SizedBox(height: 8),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                _buildMenuItems(),
+                const SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRightPanel() {
+    return Navigator(
+      key: _rightNavKey,
+      onGenerateRoute: (settings) {
+        if (settings.name == Navigator.defaultRouteName) {
+          return MaterialPageRoute(builder: (_) => const _SettingsHomePane());
+        }
+        return null;
+      },
+    );
+  }
 
   @override
   void initState() {
@@ -62,6 +122,28 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final isTablet = width >= 700;
+    if (isTablet) {
+      // Two-panel layout for tablets, like the desktop Settings screen.
+      return Scaffold(
+        backgroundColor: const Color(0xFF121212),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF1A1A1A),
+          title: const Text(
+            'Settings',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: Row(
+          children: [
+            SizedBox(width: 340, child: _buildLeftPanel()),
+            const VerticalDivider(color: Colors.white12, width: 1),
+            Expanded(child: _buildRightPanel()),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
       appBar: AppBar(
@@ -119,13 +201,7 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
     return GestureDetector(
       onTap: () {
         if (!mounted) return;
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) =>
-                const ProfileSelectScreen(isLaunchScreen: false),
-          ),
-        );
+        _pushScreen(context, const ProfileSelectScreen(isLaunchScreen: false));
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -200,168 +276,56 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
         const SizedBox(height: 20),
         _buildSectionHeader('SETTINGS'),
         _buildMenuItem(
+          icon: Icons.insights,
+          title: 'Usage Analytics',
+          onTap: () => _pushScreen(context, const UsageAnalyticsScreen()),
+        ),
+        _buildMenuItem(
           icon: Icons.subtitles,
           title: 'Subtitle Settings',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const SubtitleSettingsScreen(),
-              ),
-            );
-          },
+          onTap: () => _pushScreen(context, const SubtitleSettingsScreen()),
         ),
         _buildMenuItem(
           icon: Icons.download,
           title: 'Download Settings',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const DownloadsSettingsScreen(),
-              ),
-            );
-          },
+          onTap: () => _pushScreen(context, const DownloadsSettingsScreen()),
         ),
         _buildMenuItem(
           icon: Icons.person,
           title: 'Profile Settings',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              PageRouteBuilder(
-                pageBuilder: (context, animation, secondaryAnimation) =>
-                    const ProfileSettingsScreen(),
-                transitionsBuilder:
-                    (context, animation, secondaryAnimation, child) {
-                      return SlideTransition(
-                        position:
-                            Tween<Offset>(
-                              begin: const Offset(1.0, 0.0),
-                              end: Offset.zero,
-                            ).animate(
-                              CurvedAnimation(
-                                parent: animation,
-                                curve: Curves.fastOutSlowIn,
-                              ),
-                            ),
-                        child: child,
-                      );
-                    },
-                transitionDuration: const Duration(milliseconds: 250),
-              ),
-            );
-          },
+          onTap: () => _pushScreen(context, const ProfileSettingsScreen()),
         ),
         _buildMenuItem(
           icon: Icons.tv,
           title: 'Streaming Services',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const StreamingProviderSettingsScreen(),
-              ),
-            );
-          },
+          onTap: () =>
+              _pushScreen(context, const StreamingProviderSettingsScreen()),
         ),
         _buildMenuItem(
           icon: Icons.tv_outlined,
           title: 'TV Pairing',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              PageRouteBuilder(
-                pageBuilder: (context, animation, secondaryAnimation) =>
-                    const TVPairingScreen(),
-                transitionsBuilder:
-                    (context, animation, secondaryAnimation, child) {
-                      return SlideTransition(
-                        position:
-                            Tween<Offset>(
-                              begin: const Offset(1.0, 0.0),
-                              end: Offset.zero,
-                            ).animate(
-                              CurvedAnimation(
-                                parent: animation,
-                                curve: Curves.fastOutSlowIn,
-                              ),
-                            ),
-                        child: child,
-                      );
-                    },
-                transitionDuration: const Duration(milliseconds: 250),
-              ),
-            );
-          },
+          onTap: () => _pushScreen(context, const TVPairingScreen()),
         ),
         _buildMenuItem(
           icon: Icons.health_and_safety,
           title: 'Provider Health',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const ProviderHealthScreen(),
-              ),
-            );
-          },
+          onTap: () => _pushScreen(context, const ProviderHealthScreen()),
         ),
         _buildMenuItem(
           icon: Icons.system_update,
           title: 'Updates',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const UpdatesScreen()),
-            );
-          },
+          onTap: () => _pushScreen(context, const UpdatesScreen()),
         ),
         _buildMenuItem(
           icon: Icons.info_outline,
           title: 'About',
-          onTap: () {
-            if (!mounted) return;
-            Navigator.push(
-              context,
-              PageRouteBuilder(
-                pageBuilder: (context, animation, secondaryAnimation) =>
-                    const MaxStreamAboutScreen(),
-                transitionsBuilder:
-                    (context, animation, secondaryAnimation, child) {
-                      return SlideTransition(
-                        position:
-                            Tween<Offset>(
-                              begin: const Offset(1.0, 0.0),
-                              end: Offset.zero,
-                            ).animate(
-                              CurvedAnimation(
-                                parent: animation,
-                                curve: Curves.fastOutSlowIn,
-                              ),
-                            ),
-                        child: child,
-                      );
-                    },
-                transitionDuration: const Duration(milliseconds: 250),
-              ),
-            );
-          },
+          onTap: () => _pushScreen(context, const MaxStreamAboutScreen()),
         ),
         const SizedBox(height: 20),
         _buildMenuItem(
           icon: Icons.logout,
           title: 'Sign Out',
-          onTap: () {
-            _signOut();
-          },
+          onTap: () => _signOut(),
           isDestructive: true,
         ),
       ],
@@ -555,6 +519,40 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
               }
             },
             child: const Text('Sign Out', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Placeholder shown in the right panel of the tablet two-panel settings until
+/// the user picks a section on the left.
+class _SettingsHomePane extends StatelessWidget {
+  const _SettingsHomePane();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFF121212),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.settings_outlined, size: 56, color: Colors.grey[700]),
+          const SizedBox(height: 14),
+          Text(
+            'Choose a setting',
+            style: TextStyle(
+              color: Colors.grey[400],
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Pick an option on the left to open it here.',
+            style: TextStyle(color: Colors.grey[600], fontSize: 13),
           ),
         ],
       ),

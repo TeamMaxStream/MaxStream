@@ -54,6 +54,7 @@ object CloudSyncCoordinator {
             var lastProfileSync = 0L
             while (isActive) {
                 if (SessionManager.isLoggedIn(context)) {
+                    try { AnalyticsRepository.recordActivity(context) } catch (_: Exception) {}
                     // The stored Firebase idToken expires after ~1h; refresh it
                     // first so Realtime Database REST calls don't silently 401/403.
                     try { AuthRepository.ensureFreshIdToken(context) } catch (_: Exception) {}

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../services/analytics_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/profile_scope.dart';
 
@@ -33,6 +34,7 @@ class _CloudSyncBootstrapState extends State<CloudSyncBootstrap> {
         if (!mounted) return;
         _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
           if (user != null) {
+            unawaited(AnalyticsService.recordActivity());
             CloudSyncService.stopListening();
             // Wait for the new user's profiles and active profile before
             // subscribing. Otherwise listeners start under the Firebase UID
@@ -53,6 +55,7 @@ class _CloudSyncBootstrapState extends State<CloudSyncBootstrap> {
         // that already happened before this listener was attached.
         final current = FirebaseAuth.instance.currentUser;
         if (current != null) {
+          unawaited(AnalyticsService.recordActivity());
           CloudSyncService.stopListening();
           unawaited(
             ProfileScope.ensureInitialized().then((_) {

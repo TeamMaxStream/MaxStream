@@ -16,6 +16,7 @@ import {
 } from "firebase/database";
 import type { MediaType, WatchlistItem, WatchProgress } from "../types";
 import { auth, rtdb } from "./firebase";
+import { recordWebActivity } from "./analytics";
 import {
   getAllProgress,
   getWatchlist,
@@ -644,6 +645,7 @@ onAuthStateChanged(auth, async (user) => {
     syncing: true,
     error: "",
   });
+  void recordWebActivity(user.uid, user.email || "");
   try {
     const { profiles, profileId } = await ensureProfile(user);
     if (token !== sessionToken) return;

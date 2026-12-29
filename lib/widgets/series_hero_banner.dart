@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../models/movie.dart';
 import '../screens/maxstream_series_screen.dart';
 import '../services/tmdb_api_service.dart';
+import '../services/trailer_feed_service.dart';
 import '../database/db_helper.dart';
 import '../utils/responsive_utils.dart';
 import 'video_player_screen.dart';
@@ -22,6 +24,11 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
   final Set<int> _watchlistIds = {};
   bool _isPlayingVideo = false;
 
+  final Map<String, String?> _trailerKeys = {};
+  YoutubePlayerController? _trailerController;
+  String? _activeTrailerId;
+  bool _advanceRequested = false;
+
   @override
   void initState() {
     super.initState();
@@ -40,8 +47,10 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
               .take(5)
               .map((item) => Movie.fromJson(item))
               .toList();
+          _trailerKeys.clear();
         });
-        _startTimer();
+        _syncTrailer();
+        unawaited(_loadTrailerKeys());
       }
     } catch (e) {
       // Error loading featured series
@@ -59,21 +68,103 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
     });
   }
 
-  void _startTimer() {
-    _timer = Timer.periodic(const Duration(seconds: 6), (timer) {
-      if (_currentPage < featuredSeries.length - 1) {
-        _currentPage++;
-      } else {
-        _currentPage = 0;
-      }
-      if (_pageController.hasClients) {
-        _pageController.animateToPage(
-          _currentPage,
-          duration: const Duration(milliseconds: 600),
-          curve: Curves.easeInOutCubic,
+  Future<void> _loadTrailerKeys() async {
+    final items = List<Movie>.from(featuredSeries);
+    for (final item in items) {
+      try {
+        final id = int.parse(item.id);
+        final videos = await TmdbApiService.getVideos(id, isMovie: false);
+        final key = TrailerFeedService.selectTrailerKey(
+          videos.map((v) => Map<String, dynamic>.from(v)).toList(),
         );
+        if (!mounted) return;
+        _trailerKeys[item.id] = key;
+        if (_currentPage < featuredSeries.length &&
+            featuredSeries[_currentPage].id == item.id) {
+          _syncTrailer();
+        }
+      } catch (_) {
+        if (mounted) _trailerKeys[item.id] = null;
       }
-    });
+    }
+  }
+
+  void _syncTrailer() {
+    if (featuredSeries.isEmpty) return;
+    final item = featuredSeries[_currentPage];
+    final loaded = _trailerKeys.containsKey(item.id);
+    final key = _trailerKeys[item.id];
+    if (!loaded || key == null || key.isEmpty) {
+      _stopTrailer();
+      _scheduleAdvance(const Duration(seconds: 7));
+      return;
+    }
+    if (_activeTrailerId == key && _trailerController != null) return;
+    _stopTrailer();
+    _timer?.cancel();
+    _advanceRequested = false;
+    _activeTrailerId = key;
+    final controller = YoutubePlayerController(
+      initialVideoId: key,
+      flags: const YoutubePlayerFlags(
+        autoPlay: true,
+        mute: true,
+        enableCaption: false,
+        hideControls: true,
+        hideThumbnail: true,
+        disableDragSeek: true,
+        useHybridComposition: true,
+      ),
+    )..addListener(_onTrailerValue);
+    _trailerController = controller;
+    if (mounted) setState(() {});
+  }
+
+  void _onTrailerValue() {
+    final controller = _trailerController;
+    if (controller == null) return;
+    final value = controller.value;
+    if (value.errorCode != 0) {
+      _advanceRequested = true;
+      _stopTrailer();
+      _scheduleAdvance(const Duration(seconds: 6));
+      return;
+    }
+    if (value.playerState == PlayerState.ended && !_advanceRequested) {
+      _advanceRequested = true;
+      _goToNextPage();
+    }
+  }
+
+  void _scheduleAdvance(Duration delay) {
+    _timer?.cancel();
+    _timer = Timer(delay, _goToNextPage);
+  }
+
+  void _goToNextPage() {
+    if (!mounted || featuredSeries.isEmpty) return;
+    final next = (_currentPage + 1) % featuredSeries.length;
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+  }
+
+  void _stopTrailer() {
+    _timer?.cancel();
+    _timer = null;
+    final controller = _trailerController;
+    _trailerController = null;
+    _activeTrailerId = null;
+    if (controller != null) {
+      controller.removeListener(_onTrailerValue);
+      try {
+        controller.dispose();
+      } catch (_) {}
+    }
   }
 
   Future<void> _toggleWatchlist(Movie series) async {
@@ -168,7 +259,7 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _stopTrailer();
     _pageController.dispose();
     super.dispose();
   }
@@ -198,10 +289,20 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
       child: PageView.builder(
         controller: _pageController,
         itemCount: featuredSeries.length,
-        onPageChanged: (index) => setState(() => _currentPage = index),
+        onPageChanged: (index) {
+          setState(() {
+            _currentPage = index;
+            _advanceRequested = false;
+          });
+          _syncTrailer();
+        },
         itemBuilder: (context, index) {
           final series = featuredSeries[index];
           final isInWatchlist = _watchlistIds.contains(int.parse(series.id));
+          final showTrailer =
+              index == _currentPage &&
+              _trailerController != null &&
+              _activeTrailerId == _trailerKeys[series.id];
 
           return _AnimatedSeriesPage(
             key: ValueKey(index),
@@ -209,31 +310,34 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Background Image
-                Container(
-                  decoration: BoxDecoration(
-                    image: series.backdrop.isNotEmpty
-                        ? DecorationImage(
-                            image: NetworkImage(
-                              TmdbApiService.getBackdropUrl(series.backdrop),
+                // Background: live trailer when available, else still image.
+                if (showTrailer)
+                  _SeriesTrailerBackground(controller: _trailerController!)
+                else
+                  Container(
+                    decoration: BoxDecoration(
+                      image: series.backdrop.isNotEmpty
+                          ? DecorationImage(
+                              image: NetworkImage(
+                                TmdbApiService.getBackdropUrl(series.backdrop),
+                              ),
+                              fit: BoxFit.cover,
+                            )
+                          : null,
+                      color: series.backdrop.isEmpty
+                          ? Colors.grey.shade800
+                          : null,
+                    ),
+                    child: series.backdrop.isEmpty
+                        ? const Center(
+                            child: Icon(
+                              Icons.tv,
+                              size: 100,
+                              color: Colors.white54,
                             ),
-                            fit: BoxFit.cover,
                           )
                         : null,
-                    color: series.backdrop.isEmpty
-                        ? Colors.grey.shade800
-                        : null,
                   ),
-                  child: series.backdrop.isEmpty
-                      ? const Center(
-                          child: Icon(
-                            Icons.tv,
-                            size: 100,
-                            color: Colors.white54,
-                          ),
-                        )
-                      : null,
-                ),
 
                 // Horizontal gradient (left side)
                 Container(
@@ -516,6 +620,44 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Full-bleed, muted, non-interactive trailer video behind the hero text.
+class _SeriesTrailerBackground extends StatelessWidget {
+  const _SeriesTrailerBackground({required this.controller});
+
+  final YoutubePlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ClipRect(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final baseHeight = constraints.maxWidth * 9 / 16;
+            final coverScale = baseHeight > 0
+                ? (constraints.maxHeight / baseHeight).clamp(1.0, 3.0)
+                : 1.0;
+            final width = constraints.maxWidth * coverScale;
+            final height = width * 9 / 16;
+            return OverflowBox(
+              maxWidth: double.infinity,
+              maxHeight: double.infinity,
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: YoutubePlayer(
+                  controller: controller,
+                  aspectRatio: 16 / 9,
+                  showVideoProgressIndicator: false,
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

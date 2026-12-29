@@ -1,5 +1,17 @@
 {
   "rules": {
+    "analytics": {
+      "activity": {
+        ".read": "auth != null",
+        "$date": {
+          "$uid": {
+            ".read": "auth != null",
+            ".write": "auth != null && $uid === auth.uid"
+          }
+        }
+      }
+    },
+
     "users": {
       "$uid": {
         ".read": "$uid === auth.uid",

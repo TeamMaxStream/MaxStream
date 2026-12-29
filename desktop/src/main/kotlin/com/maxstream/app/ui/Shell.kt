@@ -88,6 +88,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.maxstream.app.data.AppPrefs
 import com.maxstream.app.data.KidsMode
 import com.maxstream.app.data.WatchStateStore
+import com.maxstream.app.data.cloud.Analytics
 import com.maxstream.app.data.cloud.AppSession
 import com.maxstream.app.data.cloud.CloudSync
 import com.maxstream.app.data.cloud.ProfileStore
@@ -182,6 +183,7 @@ fun Shell(windowState: WindowState = rememberWindowState()) {
     // Pull cloud watch history whenever the signed-in state changes.
     LaunchedEffect(AppSession.isSignedIn) {
         if (AppSession.isSignedIn) {
+            runCatching { Analytics.recordActivity() }
             CloudSync.syncWatchHistory()
             syncRevision = CloudSync.dataRevision
         }
