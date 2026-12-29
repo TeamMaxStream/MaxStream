@@ -123,7 +123,11 @@ class _UsageAnalyticsScreenState extends State<UsageAnalyticsScreen> {
     final data = _data!;
     final cards = [
       _Metric('Active today', '${data.activeToday}', 'accounts seen today'),
-      _Metric('Avg per day', data.averagePerDay.toStringAsFixed(1), 'last 7 days'),
+      _Metric(
+        'Avg per day',
+        data.averagePerDay.toStringAsFixed(1),
+        'last 7 days',
+      ),
       _Metric('Weekly active', '${data.weeklyActive}', 'last 7 days'),
       _Metric('Monthly active', '${data.monthlyActive}', 'last 30 days'),
     ];
@@ -475,7 +479,9 @@ class _AnalyticsData {
 
     final weeklySet = <String>{};
     for (int i = 0; i < 7; i++) {
-      weeklySet.addAll(dateUsers[_fmt(today.subtract(Duration(days: i)))] ?? {});
+      weeklySet.addAll(
+        dateUsers[_fmt(today.subtract(Duration(days: i)))] ?? {},
+      );
     }
     final monthlySet = <String>{};
     for (int i = 0; i < 30; i++) {
@@ -489,19 +495,17 @@ class _AnalyticsData {
       final d = today.subtract(Duration(days: i));
       final key = _fmt(d);
       daily.add(
-        _DayCount(
-          key,
-          dateUsers[key]?.length ?? 0,
-          '${d.day}/${d.month}',
-        ),
+        _DayCount(key, dateUsers[key]?.length ?? 0, '${d.day}/${d.month}'),
       );
     }
 
     // Retention: of users active on a given day, the share active again on
     // day + N. Averaged over all base days that have that future day present.
     double? retention(int offset) {
-      final baseDates =
-          dateUsers.keys.map(_parse).whereType<DateTime>().toList();
+      final baseDates = dateUsers.keys
+          .map(_parse)
+          .whereType<DateTime>()
+          .toList();
       double sum = 0;
       int days = 0;
       for (final base in baseDates) {
@@ -525,10 +529,9 @@ class _AnalyticsData {
       final c = userCountry[uid] ?? 'Unknown';
       countryCounts[c] = (countryCounts[c] ?? 0) + 1;
     }
-    final countries = countryCounts.entries
-        .map((e) => _CountryCount(e.key, e.value))
-        .toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
+    final countries =
+        countryCounts.entries.map((e) => _CountryCount(e.key, e.value)).toList()
+          ..sort((a, b) => b.count.compareTo(a.count));
 
     return _AnalyticsData(
       dateUsers: dateUsers,

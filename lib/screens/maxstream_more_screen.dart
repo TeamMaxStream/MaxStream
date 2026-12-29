@@ -49,7 +49,10 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
                   begin: const Offset(1.0, 0.0),
                   end: Offset.zero,
                 ).animate(
-                  CurvedAnimation(parent: animation, curve: Curves.fastOutSlowIn),
+                  CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.fastOutSlowIn,
+                  ),
                 ),
             child: child,
           ),
@@ -69,10 +72,7 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
         Expanded(
           child: SingleChildScrollView(
             child: Column(
-              children: [
-                _buildMenuItems(),
-                const SizedBox(height: 24),
-              ],
+              children: [_buildMenuItems(), const SizedBox(height: 24)],
             ),
           ),
         ),
