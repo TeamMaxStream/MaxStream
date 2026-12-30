@@ -828,6 +828,81 @@ class StreamExtractor(private val context: Context) {
                 },
             )
 
+            // Remaining jtgflix.xyz embed servers (web/iframe embeds; native
+            // extraction relies on the generic fallback where no dedicated
+            // extractor exists).
+            servers += StreamServer(
+                "Cinezo",
+                if (request.isMovie) {
+                    "https://player.cinezo.live/embed/movie/$id"
+                } else {
+                    "https://player.cinezo.live/embed/tv/$id/${request.season}/${request.episode}"
+                },
+            )
+
+            servers += StreamServer(
+                "Helium",
+                if (request.isMovie) {
+                    "https://111movies.net/movie/$id"
+                } else {
+                    "https://111movies.net/tv/$id/${request.season}/${request.episode}"
+                },
+            )
+
+            servers += StreamServer(
+                "VidBolt",
+                if (request.isMovie) {
+                    "https://vidbolt.xyz/movie/$id"
+                } else {
+                    "https://vidbolt.xyz/tv/$id/${request.season}/${request.episode}?autoPlay=true"
+                },
+            )
+
+            servers += StreamServer(
+                "VidSrcSh",
+                if (request.isMovie) {
+                    "https://vidsrc.sh/embed/movie?tmdb=$id&autoplay=1"
+                } else {
+                    "https://vidsrc.sh/embed/tv?tmdb=$id&season=${request.season}&episode=${request.episode}&autoplay=1"
+                },
+            )
+
+            servers += StreamServer(
+                "VidCore",
+                if (request.isMovie) {
+                    "https://vidcore.org/embed/movie/$id"
+                } else {
+                    "https://vidcore.org/embed/tv/$id/${request.season}/${request.episode}"
+                },
+            )
+
+            servers += StreamServer(
+                "VidNestPro",
+                if (request.isMovie) {
+                    "https://vidnest.pro/movie/$id"
+                } else {
+                    "https://vidnest.pro/tv/$id/${request.season}/${request.episode}?autoplay=1"
+                },
+            )
+
+            servers += StreamServer(
+                "VidUp",
+                if (request.isMovie) {
+                    "https://vidup.to/movie/$id"
+                } else {
+                    "https://vidup.to/tv/$id/${request.season}/${request.episode}?autoPlay=true&nextButton=true&autoNext=true"
+                },
+            )
+
+            servers += StreamServer(
+                "CinemaOS",
+                if (request.isMovie) {
+                    "https://cinemaos.tech/player/$id"
+                } else {
+                    "https://cinemaos.tech/player/$id/${request.season}/${request.episode}"
+                },
+            )
+
             servers += StreamServer(
                 "VidsrcRu",
                 if (request.isMovie) {
