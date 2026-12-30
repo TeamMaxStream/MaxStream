@@ -16,6 +16,7 @@ import 'services/crashlytics_service.dart';
 import 'services/memory_service.dart';
 import 'widgets/cloud_sync_bootstrap.dart';
 import 'widgets/crash_screen.dart';
+import 'utils/app_route_observer.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -163,6 +164,7 @@ class MaxStreamApp extends StatelessWidget {
     return MaterialApp(
       title: 'MaxStream',
       navigatorKey: appNavigatorKey,
+      navigatorObservers: [appRouteObserver],
       theme: ThemeService.darkTheme,
       themeMode: ThemeMode.dark,
       debugShowCheckedModeBanner: false,

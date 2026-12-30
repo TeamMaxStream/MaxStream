@@ -1027,52 +1027,37 @@ class _MaxStreamSearchScreenState extends State<MaxStreamSearchScreen>
                 ),
                 splashRadius: 18,
               ),
-            // Mic integrated as part of the same pill — no divider, no separate container
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: const EdgeInsets.only(right: 6),
-              decoration: BoxDecoration(
+            // Mic and filter live inside the same pill as the text field, with
+            // no boxes or dividers, so the bar reads as one single control.
+            IconButton(
+              onPressed: _toggleListening,
+              icon: Icon(
+                _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
                 color: _isListening
-                    ? Colors.red
-                    : Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
+                    ? const Color(0xFFE50914)
+                    : Colors.grey[300],
+                size: 20,
               ),
-              child: IconButton(
-                onPressed: _toggleListening,
-                icon: Icon(
-                  _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
-                  color: _isListening ? Colors.white : Colors.grey[300],
-                  size: 18,
-                ),
-                splashRadius: 18,
-                tooltip: _isListening ? 'Stop listening' : 'Voice search',
-                padding: const EdgeInsets.all(8),
-                constraints: const BoxConstraints(),
-              ),
+              splashRadius: 20,
+              tooltip: _isListening ? 'Stop listening' : 'Voice search',
+              padding: const EdgeInsets.all(8),
+              constraints: const BoxConstraints(),
             ),
-            // Filter button
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: const EdgeInsets.only(right: 6),
-              decoration: BoxDecoration(
+            IconButton(
+              onPressed: _showFilterSheet,
+              icon: Icon(
+                Icons.tune_rounded,
                 color: _filtersActive
-                    ? Colors.red
-                    : Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
+                    ? const Color(0xFFE50914)
+                    : Colors.grey[300],
+                size: 20,
               ),
-              child: IconButton(
-                onPressed: _showFilterSheet,
-                icon: Icon(
-                  Icons.tune_rounded,
-                  color: _filtersActive ? Colors.white : Colors.grey[300],
-                  size: 18,
-                ),
-                splashRadius: 18,
-                tooltip: 'Filters',
-                padding: const EdgeInsets.all(8),
-                constraints: const BoxConstraints(),
-              ),
+              splashRadius: 20,
+              tooltip: 'Filters',
+              padding: const EdgeInsets.all(8),
+              constraints: const BoxConstraints(),
             ),
+            const SizedBox(width: 8),
           ],
         ),
       ),

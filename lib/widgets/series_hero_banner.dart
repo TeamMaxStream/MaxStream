@@ -7,6 +7,7 @@ import '../services/tmdb_api_service.dart';
 import '../services/trailer_feed_service.dart';
 import '../database/db_helper.dart';
 import '../utils/responsive_utils.dart';
+import '../utils/app_route_observer.dart';
 import 'video_player_screen.dart';
 
 class SeriesHeroBanner extends StatefulWidget {
@@ -16,7 +17,12 @@ class SeriesHeroBanner extends StatefulWidget {
   State<SeriesHeroBanner> createState() => _SeriesHeroBannerState();
 }
 
-class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
+class _SeriesHeroBannerState extends State<SeriesHeroBanner> with RouteAware {
+  // Remember where each trailer stopped, per video id, so returning to this
+  // screen continues playback instead of restarting from the beginning.
+  static final Map<String, double> _trailerPositions = {};
+  bool _pausedByRoute = false;
+
   List<Movie> featuredSeries = [];
   final PageController _pageController = PageController();
   Timer? _timer;
@@ -34,6 +40,59 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
     super.initState();
     _loadFeaturedSeries();
     _loadWatchlistIds();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) appRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPushNext() {
+    // Another screen covered this one: pause and remember the trailer spot.
+    _pausedByRoute = true;
+    _rememberTrailerPosition();
+    _timer?.cancel();
+    _timer = null;
+    try {
+      _trailerController?.pause();
+    } catch (_) {}
+  }
+
+  @override
+  void didPopNext() {
+    if (!_pausedByRoute) return;
+    _pausedByRoute = false;
+    final controller = _trailerController;
+    final key = _activeTrailerId;
+    if (controller != null && key != null) {
+      final seconds = _trailerPositions[key] ?? 0;
+      if (seconds > 0) {
+        try {
+          controller.seekTo(Duration(milliseconds: (seconds * 1000).round()));
+        } catch (_) {}
+      }
+      try {
+        controller.play();
+      } catch (_) {}
+    } else if (featuredSeries.isNotEmpty) {
+      _scheduleAdvance(const Duration(seconds: 7));
+    }
+  }
+
+  void _rememberTrailerPosition() {
+    final controller = _trailerController;
+    final key = _activeTrailerId;
+    if (controller == null || key == null) return;
+    final value = controller.value;
+    if (value.playerState == PlayerState.ended) {
+      _trailerPositions.remove(key);
+      return;
+    }
+    final seconds = value.position.inMilliseconds / 1000.0;
+    if (seconds > 0) _trailerPositions[key] = seconds;
   }
 
   Future<void> _loadFeaturedSeries() async {
@@ -104,16 +163,18 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
     _timer?.cancel();
     _advanceRequested = false;
     _activeTrailerId = key;
+    final resumeSeconds = _trailerPositions[key] ?? 0;
     final controller = YoutubePlayerController(
       initialVideoId: key,
-      flags: const YoutubePlayerFlags(
+      flags: YoutubePlayerFlags(
         autoPlay: true,
         mute: true,
-        enableCaption: false,
+        enableCaption: true,
         hideControls: true,
         hideThumbnail: true,
         disableDragSeek: true,
         useHybridComposition: true,
+        startAt: resumeSeconds.round(),
       ),
     )..addListener(_onTrailerValue);
     _trailerController = controller;
@@ -126,12 +187,14 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
     final value = controller.value;
     if (value.errorCode != 0) {
       _advanceRequested = true;
+      _trailerPositions.remove(_activeTrailerId);
       _stopTrailer();
       _scheduleAdvance(const Duration(seconds: 6));
       return;
     }
     if (value.playerState == PlayerState.ended && !_advanceRequested) {
       _advanceRequested = true;
+      _trailerPositions.remove(_activeTrailerId);
       _goToNextPage();
     }
   }
@@ -154,6 +217,7 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
   }
 
   void _stopTrailer() {
+    _rememberTrailerPosition();
     _timer?.cancel();
     _timer = null;
     final controller = _trailerController;
@@ -259,6 +323,7 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
 
   @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
     _stopTrailer();
     _pageController.dispose();
     super.dispose();
@@ -307,78 +372,123 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
           return _AnimatedSeriesPage(
             key: ValueKey(index),
             isActive: index == _currentPage,
-            child: Stack(
-              fit: StackFit.expand,
+            child: Column(
               children: [
-                // Background: live trailer when available, else still image.
-                if (showTrailer)
-                  _SeriesTrailerBackground(controller: _trailerController!)
-                else
-                  Container(
-                    decoration: BoxDecoration(
-                      image: series.backdrop.isNotEmpty
-                          ? DecorationImage(
-                              image: NetworkImage(
-                                TmdbApiService.getBackdropUrl(series.backdrop),
-                              ),
-                              fit: BoxFit.cover,
-                            )
-                          : null,
-                      color: series.backdrop.isEmpty
-                          ? Colors.grey.shade800
-                          : null,
-                    ),
-                    child: series.backdrop.isEmpty
-                        ? const Center(
-                            child: Icon(
-                              Icons.tv,
-                              size: 100,
-                              color: Colors.white54,
-                            ),
-                          )
-                        : null,
-                  ),
+                // Media area: trailer or image. Trailer captions render
+                // at the bottom of this area, above the details panel.
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // Background: live trailer when available, else still image.
+                      if (showTrailer)
+                        _SeriesTrailerBackground(
+                          controller: _trailerController!,
+                        )
+                      else
+                        Container(
+                          decoration: BoxDecoration(
+                            image: series.backdrop.isNotEmpty
+                                ? DecorationImage(
+                                    image: NetworkImage(
+                                      TmdbApiService.getBackdropUrl(
+                                        series.backdrop,
+                                      ),
+                                    ),
+                                    fit: BoxFit.cover,
+                                  )
+                                : null,
+                            color: series.backdrop.isEmpty
+                                ? Colors.grey.shade800
+                                : null,
+                          ),
+                          child: series.backdrop.isEmpty
+                              ? const Center(
+                                  child: Icon(
+                                    Icons.tv,
+                                    size: 100,
+                                    color: Colors.white54,
+                                  ),
+                                )
+                              : null,
+                        ),
 
-                // Horizontal gradient (left side)
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Colors.black.withOpacity(0.6),
-                        Colors.transparent,
-                      ],
-                      stops: const [0.0, 0.5],
-                    ),
-                  ),
-                ),
-
-                // Vertical gradient (bottom)
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Container(
-                      height: bannerHeight * 0.65,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withOpacity(0.95),
-                          ],
+                      // Horizontal gradient (left side)
+                      Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              Colors.black.withOpacity(0.6),
+                              Colors.transparent,
+                            ],
+                            stops: const [0.0, 0.5],
+                          ),
                         ),
                       ),
-                    ),
+
+                      // Vertical gradient (bottom)
+                      Positioned.fill(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Container(
+                            height: bannerHeight * 0.35,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withOpacity(0.65),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Animated Page Indicators
+                      Positioned(
+                        top: 10,
+                        left: 0,
+                        right: 0,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(
+                            featuredSeries.length,
+                            (index) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 400),
+                              curve: Curves.easeInOut,
+                              width: index == _currentPage ? 24 : 7,
+                              height: 7,
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(4),
+                                color: index == _currentPage
+                                    ? const Color(0xFFE50914)
+                                    : Colors.white.withAlpha(
+                                        (255 * 0.35).round(),
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-
-                // Content
-                Positioned(
-                  bottom: ResponsiveUtils.getSpacing(context, mobile: 60),
-                  left: ResponsiveUtils.getHorizontalPadding(context),
-                  right: ResponsiveUtils.getHorizontalPadding(context),
+                // Details panel below the media so trailer captions are
+                // never covered by the movie details.
+                Container(
+                  width: double.infinity,
+                  color: const Color(0xFF121212),
+                  padding: EdgeInsets.fromLTRB(
+                    ResponsiveUtils.getHorizontalPadding(context),
+                    12,
+                    ResponsiveUtils.getHorizontalPadding(context),
+                    14,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -588,32 +698,6 @@ class _SeriesHeroBannerState extends State<SeriesHeroBanner> {
                         ],
                       ),
                     ],
-                  ),
-                ),
-
-                // Animated Page Indicators
-                Positioned(
-                  bottom: 18,
-                  left: 0,
-                  right: 0,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      featuredSeries.length,
-                      (index) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 400),
-                        curve: Curves.easeInOut,
-                        width: index == _currentPage ? 24 : 7,
-                        height: 7,
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(4),
-                          color: index == _currentPage
-                              ? const Color(0xFFE50914)
-                              : Colors.white.withAlpha((255 * 0.35).round()),
-                        ),
-                      ),
-                    ),
                   ),
                 ),
               ],

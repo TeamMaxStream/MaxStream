@@ -2,10 +2,9 @@
   "rules": {
     "analytics": {
       "activity": {
-        ".read": "auth != null",
+        ".read": "auth != null && auth.token.email === 'franklinfinyange@gmail.com'",
         "$date": {
           "$uid": {
-            ".read": "auth != null",
             ".write": "auth != null && $uid === auth.uid"
           }
         }

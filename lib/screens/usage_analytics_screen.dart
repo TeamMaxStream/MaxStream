@@ -1,5 +1,6 @@
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import '../services/analytics_service.dart';
 
 /// Admin-style usage dashboard built from the daily activity records each app
 /// writes to `analytics/activity/{yyyy-MM-dd}/{uid}`. It shows active users by
@@ -24,6 +25,13 @@ class _UsageAnalyticsScreenState extends State<UsageAnalyticsScreen> {
   }
 
   Future<void> _load() async {
+    if (!AnalyticsService.isAdmin) {
+      setState(() {
+        _isLoading = false;
+        _error = 'Only the app owner can view usage analytics.';
+      });
+      return;
+    }
     setState(() {
       _isLoading = true;
       _error = null;

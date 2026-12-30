@@ -13,6 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// UID is the same on phone, TV, desktop and web (same Firebase project + same
 /// account), so a single user is counted once per day across every app.
 class AnalyticsService {
+  /// Only this account can open the analytics dashboard. The same email is
+  /// enforced in the Realtime Database rules, so other accounts cannot read
+  /// the activity data even if they call the database directly.
+  static const String adminEmail = 'franklinfinyange@gmail.com';
+
+  static bool get isAdmin =>
+      FirebaseAuth.instance.currentUser?.email?.toLowerCase() == adminEmail;
+
   static const String _geoUrl =
       'https://maxstream-extractor.maxstream123.workers.dev/v1/geo';
   static const String _prefCountry = 'analytics_country';
