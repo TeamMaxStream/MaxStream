@@ -18,8 +18,11 @@ class AnalyticsService {
   /// the activity data even if they call the database directly.
   static const String adminEmail = 'franklinfinyange@gmail.com';
 
+  static bool isAdminEmail(String? email) =>
+      email != null && email.trim().toLowerCase() == adminEmail;
+
   static bool get isAdmin =>
-      FirebaseAuth.instance.currentUser?.email?.toLowerCase() == adminEmail;
+      isAdminEmail(FirebaseAuth.instance.currentUser?.email);
 
   static const String _geoUrl =
       'https://maxstream-extractor.maxstream123.workers.dev/v1/geo';

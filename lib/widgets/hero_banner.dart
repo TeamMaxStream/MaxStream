@@ -23,7 +23,12 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
   // Remember where each trailer stopped, per video id, so returning to this
   // screen continues playback instead of restarting from the beginning.
   static final Map<String, double> _trailerPositions = {};
+  // Item id of the hero page that was showing last, so returning to this
+  // screen reopens the same page and its trailer.
+  static String? _lastItemId;
   bool _pausedByRoute = false;
+  String? _pendingResumeKey;
+  double _pendingResumeSeconds = 0;
 
   List<Movie> featuredItems = [];
   final PageController _pageController = PageController();
@@ -58,6 +63,7 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
   void didPushNext() {
     // Another screen covered this one: pause and remember the trailer spot.
     _pausedByRoute = true;
+    _rememberCurrentItem();
     _rememberTrailerPosition();
     _timer?.cancel();
     _timer = null;
@@ -84,6 +90,12 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
       } catch (_) {}
     } else if (!_isLoading && featuredItems.isNotEmpty) {
       _scheduleAdvance(const Duration(seconds: 7));
+    }
+  }
+
+  void _rememberCurrentItem() {
+    if (_currentPage < featuredItems.length) {
+      _lastItemId = featuredItems[_currentPage].id;
     }
   }
 
@@ -119,6 +131,18 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
                 .map((item) => Movie.fromJson(item))
                 .take(5)
                 .toList();
+            final savedId = _lastItemId;
+            final savedIndex = savedId == null
+                ? -1
+                : featuredItems.indexWhere((item) => item.id == savedId);
+            if (savedIndex > 0) {
+              _currentPage = savedIndex;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _pageController.hasClients) {
+                  _pageController.jumpToPage(savedIndex);
+                }
+              });
+            }
             _trailerKeys.clear();
             _syncTrailer();
             unawaited(_loadTrailerKeys());
@@ -191,12 +215,15 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
     _advanceRequested = false;
     _activeTrailerId = key;
     final resumeSeconds = _trailerPositions[key] ?? 0;
+    _pendingResumeKey = key;
+    _pendingResumeSeconds = resumeSeconds;
     final controller = YoutubePlayerController(
       initialVideoId: key,
       flags: YoutubePlayerFlags(
         autoPlay: true,
         mute: true,
         enableCaption: true,
+        captionLanguage: 'en',
         hideControls: true,
         hideThumbnail: true,
         disableDragSeek: true,
@@ -212,17 +239,45 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
     final controller = _trailerController;
     if (controller == null) return;
     final value = controller.value;
+    final key = _activeTrailerId;
     if (value.errorCode != 0) {
       _advanceRequested = true;
-      _trailerPositions.remove(_activeTrailerId);
+      _trailerPositions.remove(key);
+      _pendingResumeKey = null;
       _stopTrailer();
       _scheduleAdvance(const Duration(seconds: 6));
       return;
     }
     if (value.playerState == PlayerState.ended && !_advanceRequested) {
       _advanceRequested = true;
-      _trailerPositions.remove(_activeTrailerId);
+      _trailerPositions.remove(key);
+      _pendingResumeKey = null;
       _goToNextPage();
+      return;
+    }
+    // Keep the playback position current while the trailer plays. This is
+    // saved per video key, so leaving the screen or switching tabs resumes
+    // from this spot.
+    if (key != null && value.playerState != PlayerState.ended) {
+      final seconds = value.position.inMilliseconds / 1000.0;
+      if (seconds > 0) _trailerPositions[key] = seconds;
+    }
+    // Some devices ignore the startAt flag. Once the player is ready, seek to
+    // the saved position so resume works on them too.
+    if (key != null && _pendingResumeKey == key && value.isReady) {
+      _pendingResumeKey = null;
+      final target = _pendingResumeSeconds;
+      if (target > 0.5) {
+        final current = value.position.inMilliseconds / 1000.0;
+        if ((current - target).abs() > 1.5) {
+          try {
+            controller.seekTo(Duration(milliseconds: (target * 1000).round()));
+          } catch (_) {}
+        }
+        try {
+          controller.play();
+        } catch (_) {}
+      }
     }
   }
 
@@ -372,6 +427,7 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
 
   @override
   void dispose() {
+    _rememberCurrentItem();
     appRouteObserver.unsubscribe(this);
     _stopTrailer();
     _pageController.dispose();
@@ -444,6 +500,9 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
           setState(() {
             _currentPage = index;
             _advanceRequested = false;
+            if (index < featuredItems.length) {
+              _lastItemId = featuredItems[index].id;
+            }
           });
           _syncTrailer();
         },
@@ -456,7 +515,7 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
               _activeTrailerId == _trailerKeys[item.id];
 
           return _AnimatedHeroPage(
-            key: ValueKey(index),
+            key: ValueKey(item.id),
             isActive: index == _currentPage,
             child: Column(
               children: [
@@ -466,37 +525,42 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Background: live trailer when available, else still image.
-                      if (showTrailer)
-                        _HeroTrailerBackground(controller: _trailerController!)
-                      else
-                        Container(
-                          decoration: BoxDecoration(
-                            image: item.backdrop.isNotEmpty
-                                ? DecorationImage(
-                                    image: NetworkImage(
-                                      TmdbApiService.getBackdropUrl(
-                                        item.backdrop,
-                                      ),
+                      // Still image behind the trailer, and the fallback when
+                      // no trailer is available.
+                      Container(
+                        decoration: BoxDecoration(
+                          image: item.backdrop.isNotEmpty
+                              ? DecorationImage(
+                                  image: NetworkImage(
+                                    TmdbApiService.getBackdropUrl(
+                                      item.backdrop,
                                     ),
-                                    fit: BoxFit.cover,
-                                  )
-                                : null,
-                            color: item.backdrop.isEmpty
-                                ? Colors.grey.shade800
-                                : null,
-                          ),
-                          child: item.backdrop.isEmpty
-                              ? Center(
-                                  child: Icon(
-                                    item.mediaType == 'tv'
-                                        ? Icons.tv
-                                        : Icons.movie,
-                                    size: 100,
-                                    color: Colors.white54,
                                   ),
+                                  fit: BoxFit.cover,
                                 )
                               : null,
+                          color: item.backdrop.isEmpty
+                              ? Colors.grey.shade800
+                              : null,
+                        ),
+                        child: item.backdrop.isEmpty
+                            ? Center(
+                                child: Icon(
+                                  item.mediaType == 'tv'
+                                      ? Icons.tv
+                                      : Icons.movie,
+                                  size: 100,
+                                  color: Colors.white54,
+                                ),
+                              )
+                            : null,
+                      ),
+                      if (showTrailer)
+                        Positioned.fill(
+                          child: _HeroTrailerBackground(
+                            key: ValueKey(_activeTrailerId),
+                            controller: _trailerController!,
+                          ),
                         ),
 
                       // Horizontal gradient (left side)
@@ -839,37 +903,37 @@ class _HeroBannerState extends State<HeroBanner> with RouteAware {
 
 /// Full-bleed, muted, non-interactive trailer video behind the hero text.
 class _HeroTrailerBackground extends StatelessWidget {
-  const _HeroTrailerBackground({required this.controller});
+  const _HeroTrailerBackground({super.key, required this.controller});
 
   final YoutubePlayerController controller;
 
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: ClipRect(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final baseHeight = constraints.maxWidth * 9 / 16;
-            final coverScale = baseHeight > 0
-                ? (constraints.maxHeight / baseHeight).clamp(1.0, 3.0)
-                : 1.0;
-            final width = constraints.maxWidth * coverScale;
-            final height = width * 9 / 16;
-            return OverflowBox(
-              maxWidth: double.infinity,
-              maxHeight: double.infinity,
-              child: SizedBox(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Fit the full 16:9 video inside the media area. Earlier the video
+          // was scaled to cover, which cropped the bottom of the frame and
+          // cut off the YouTube captions.
+          var width = constraints.maxWidth;
+          var height = width * 9 / 16;
+          if (height > constraints.maxHeight) {
+            height = constraints.maxHeight;
+            width = height * 16 / 9;
+          }
+          return Center(
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: YoutubePlayer(
+                controller: controller,
                 width: width,
-                height: height,
-                child: YoutubePlayer(
-                  controller: controller,
-                  aspectRatio: 16 / 9,
-                  showVideoProgressIndicator: false,
-                ),
+                aspectRatio: 16 / 9,
+                showVideoProgressIndicator: false,
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }

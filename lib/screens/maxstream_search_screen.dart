@@ -977,6 +977,9 @@ class _MaxStreamSearchScreenState extends State<MaxStreamSearchScreen>
                     fontWeight: FontWeight.w400,
                   ),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
                   contentPadding: const EdgeInsets.symmetric(
                     vertical: 16,
                     horizontal: 16,
@@ -1013,16 +1016,12 @@ class _MaxStreamSearchScreenState extends State<MaxStreamSearchScreen>
                     actorResults = [];
                   });
                 },
-                icon: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
+                icon: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
                     Icons.close_rounded,
                     color: Colors.grey,
-                    size: 14,
+                    size: 16,
                   ),
                 ),
                 splashRadius: 18,

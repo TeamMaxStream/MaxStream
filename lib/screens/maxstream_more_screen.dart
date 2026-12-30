@@ -34,7 +34,6 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
   String _userEmail = 'user@maxstream.app';
   final UserService _userService = UserService();
   bool _biometricEnabled = false;
-  bool _isAdmin = false;
   final GlobalKey<NavigatorState> _rightNavKey = GlobalKey<NavigatorState>();
   String? _selectedSection;
 
@@ -133,7 +132,6 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
       setState(() {
         _userName = user.displayName ?? 'MaxStream User';
         _userEmail = user.email ?? 'user@maxstream.app';
-        _isAdmin = AnalyticsService.isAdmin;
       });
     }
   }
@@ -287,6 +285,9 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
   }
 
   Widget _buildMenuItems() {
+    // Check the signed-in email on every build so the owner-only menu item
+    // is always in sync with the current account.
+    final isAdmin = AnalyticsService.isAdmin;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -295,7 +296,7 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
         const SizedBox(height: 16),
         _buildSectionHeader('SETTINGS'),
         _buildGroup([
-          if (_isAdmin)
+          if (isAdmin)
             _buildMenuItem(
               first: true,
               icon: Icons.insights,
@@ -307,7 +308,7 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
               ),
             ),
           _buildMenuItem(
-            first: !_isAdmin,
+            first: !isAdmin,
             icon: Icons.subtitles,
             title: 'Subtitle Settings',
             subtitle: 'Caption appearance and language',
