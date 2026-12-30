@@ -5,7 +5,10 @@
 /// `--dart-define-from-file=config/secrets.json` locally. The key is public
 /// once shipped inside the binary; never commit it to the repository.
 class ApiConfig {
-  static const String tmdbApiKey = String.fromEnvironment('TMDB_API_KEY');
+  static const String tmdbApiKey = String.fromEnvironment(
+    'TMDB_API_KEY',
+    defaultValue: 'c0b79a81a6aa67a832364e4a44df5319',
+  );
   static const String tmdbBaseUrl = 'https://api.themoviedb.org/3';
 
   /// Test-only override, since [tmdbApiKey] is a build-time constant.

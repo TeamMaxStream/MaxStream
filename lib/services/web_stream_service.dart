@@ -43,6 +43,70 @@ class WebStreamService {
       'movieUrl': 'https://player.videasy.to/movie/{id}',
       'tvUrl': 'https://player.videasy.to/tv/{id}/{season}/{episode}',
     },
+    // jtgflix.xyz embed servers (added from https://jtgflix.xyz/movie)
+    {
+      'name': 'Cinezo (jtgflix)',
+      'id': 'cinezo',
+      'movieUrl': 'https://player.cinezo.live/embed/movie/{id}',
+      'tvUrl': 'https://player.cinezo.live/embed/tv/{id}/{season}/{episode}',
+    },
+    {
+      'name': 'Helium (jtgflix)',
+      'id': 'helium',
+      'movieUrl': 'https://111movies.net/movie/{id}',
+      'tvUrl': 'https://111movies.net/tv/{id}/{season}/{episode}',
+    },
+    {
+      'name': 'VidSrc TO VIP (jtgflix)',
+      'id': 'vidsrcvip',
+      'movieUrl': 'https://vidsrc.to/embed/movie/{id}',
+      'tvUrl': 'https://vidsrc.to/embed/tv/{id}/{season}/{episode}',
+    },
+    {
+      'name': 'VidFast (jtgflix)',
+      'id': 'vidfastvc',
+      'movieUrl': 'https://vidfast.vc/movie/{id}',
+      'tvUrl':
+          'https://vidfast.vc/tv/{id}/{season}/{episode}?autoPlay=true&nextButton=true&autoNext=true',
+    },
+    {
+      'name': 'VidBolt (jtgflix)',
+      'id': 'vidbolt',
+      'movieUrl': 'https://vidbolt.xyz/movie/{id}',
+      'tvUrl': 'https://vidbolt.xyz/tv/{id}/{season}/{episode}?autoPlay=true',
+    },
+    {
+      'name': 'VidSrc (jtgflix)',
+      'id': 'vidsrcsh',
+      'movieUrl': 'https://vidsrc.sh/embed/movie?tmdb={id}&autoplay=1',
+      'tvUrl':
+          'https://vidsrc.sh/embed/tv?tmdb={id}&season={season}&episode={episode}&autoplay=1',
+    },
+    {
+      'name': 'VidCore (jtgflix)',
+      'id': 'vidcore',
+      'movieUrl': 'https://vidcore.org/embed/movie/{id}',
+      'tvUrl': 'https://vidcore.org/embed/tv/{id}/{season}/{episode}',
+    },
+    {
+      'name': 'VidNest (jtgflix)',
+      'id': 'vidnestpro',
+      'movieUrl': 'https://vidnest.pro/movie/{id}',
+      'tvUrl': 'https://vidnest.pro/tv/{id}/{season}/{episode}?autoplay=1',
+    },
+    {
+      'name': 'VidUp (jtgflix)',
+      'id': 'vidup',
+      'movieUrl': 'https://vidup.to/movie/{id}',
+      'tvUrl':
+          'https://vidup.to/tv/{id}/{season}/{episode}?autoPlay=true&nextButton=true&autoNext=true',
+    },
+    {
+      'name': 'CinemaOS (jtgflix)',
+      'id': 'cinemaos',
+      'movieUrl': 'https://cinemaos.tech/player/{id}',
+      'tvUrl': 'https://cinemaos.tech/player/{id}/{season}/{episode}',
+    },
   ];
 
   /// Resolve a stream URL from a specific server.

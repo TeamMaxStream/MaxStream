@@ -809,6 +809,25 @@ class StreamExtractor(private val context: Context) {
                 },
             )
 
+            // jtgflix.xyz embed servers (hosts that have a native extractor)
+            servers += StreamServer(
+                "VidSrcTo",
+                if (request.isMovie) {
+                    "https://vidsrc.to/embed/movie/$id"
+                } else {
+                    "https://vidsrc.to/embed/tv/$id/${request.season}/${request.episode}"
+                },
+            )
+
+            servers += StreamServer(
+                "VidFastVc",
+                if (request.isMovie) {
+                    "https://vidfast.vc/movie/$id"
+                } else {
+                    "https://vidfast.vc/tv/$id/${request.season}/${request.episode}"
+                },
+            )
+
             servers += StreamServer(
                 "VidsrcRu",
                 if (request.isMovie) {

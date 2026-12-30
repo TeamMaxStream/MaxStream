@@ -782,24 +782,20 @@ class _SeriesTrailerBackground extends StatelessWidget {
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Fit the full 16:9 video inside the media area. Earlier the video
-          // was scaled to cover, which cropped the bottom of the frame and
-          // cut off the YouTube captions.
-          var width = constraints.maxWidth;
-          var height = width * 9 / 16;
-          if (height > constraints.maxHeight) {
-            height = constraints.maxHeight;
-            width = height * 16 / 9;
-          }
-          return Center(
-            child: SizedBox(
-              width: width,
-              height: height,
-              child: YoutubePlayer(
-                controller: controller,
-                width: width,
-                aspectRatio: 16 / 9,
-                showVideoProgressIndicator: false,
+          // Cover the whole media area with the trailer, matching the
+          // backdrop thumbnail, so the video fills the hero section.
+          return ClipRect(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: 1600,
+                height: 900,
+                child: YoutubePlayer(
+                  controller: controller,
+                  width: 1600,
+                  aspectRatio: 16 / 9,
+                  showVideoProgressIndicator: false,
+                ),
               ),
             ),
           );
