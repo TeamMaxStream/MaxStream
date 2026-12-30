@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -276,107 +275,125 @@ class _MaxStreamMainScreenState extends State<MaxStreamMainScreen>
     const MaxStreamLibraryScreen(),
   ];
 
+  void _selectTab(int index) {
+    if (_currentIndex == index) return;
+    HapticFeedback.lightImpact();
+    setState(() => _currentIndex = index);
+  }
+
   Widget _buildNavBar() {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final width = MediaQuery.of(context).size.width;
-    final items = const [
-      (Icons.home_rounded, 'Home'),
-      (Icons.explore_rounded, 'Explore'),
-      (Icons.search_rounded, 'Search'),
-      (Icons.tv_rounded, 'Series'),
-      (Icons.collections_bookmark_rounded, 'Library'),
+    final accent = KidsTheme.navSelected;
+    final unselected = const Color(0xFFB0B0B0);
+    // Screen indices: 0 Home, 1 Explore, 2 Search, 3 Series, 4 Library.
+    final pillItems = const [
+      (Icons.home_rounded, 'Home', 0),
+      (Icons.explore_rounded, 'Explore', 1),
+      (Icons.tv_rounded, 'Series', 3),
+      (Icons.collections_bookmark_rounded, 'Library', 4),
     ];
-    final sideMargin = width < 380 ? 12.0 : 20.0;
+
+    Widget navItem(IconData icon, String label, int index) {
+      final selected = _currentIndex == index;
+      return GestureDetector(
+        onTap: () => _selectTab(index),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          height: 44,
+          padding: EdgeInsets.symmetric(horizontal: selected ? 12 : 9),
+          decoration: BoxDecoration(
+            color: selected
+                ? accent.withValues(alpha: 0.22)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected) ...[
+                Icon(icon, size: 18, color: accent),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? accent : unselected,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final searchSelected = _currentIndex == 2;
 
     return Positioned(
-      left: sideMargin,
-      right: sideMargin,
-      bottom: bottomPadding + 14,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF141414).withValues(alpha: 0.82),
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.14),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Row(
-              children: List.generate(items.length, (i) {
-                final isSelected = _currentIndex == i;
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      setState(() => _currentIndex = i);
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: isSelected ? 9 : 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? KidsTheme.navSelected.withValues(alpha: 0.18)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(22),
-                        border: isSelected
-                            ? Border.all(
-                                color: KidsTheme.navSelected.withValues(
-                                  alpha: 0.35,
-                                ),
-                                width: 1,
-                              )
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            items[i].$1,
-                            size: 22,
-                            color: isSelected
-                                ? KidsTheme.navSelected
-                                : KidsTheme.navUnselected,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            items[i].$2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: isSelected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isSelected
-                                  ? KidsTheme.navSelected
-                                  : KidsTheme.navUnselected,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+      left: 0,
+      right: 0,
+      bottom: bottomPadding + 10,
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 60,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1C1C1E),
+                borderRadius: BorderRadius.circular(30),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
                   ),
-                );
-              }),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in pillItems)
+                    navItem(item.$1, item.$2, item.$3),
+                ],
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: () => _selectTab(2),
+              behavior: HitTestBehavior.opaque,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: searchSelected
+                      ? accent.withValues(alpha: 0.22)
+                      : const Color(0xFF1C1C1E),
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  Icons.search_rounded,
+                  size: 24,
+                  color: searchSelected ? accent : unselected,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

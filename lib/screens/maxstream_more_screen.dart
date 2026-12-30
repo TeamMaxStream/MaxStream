@@ -18,6 +18,7 @@ import '../screens/subtitle_settings_screen.dart';
 import '../screens/downloads_settings_screen.dart';
 import '../screens/usage_analytics_screen.dart';
 
+import '../utils/kids_theme.dart';
 import '../widgets/profile_avatar.dart';
 
 class MaxStreamMoreScreen extends StatefulWidget {
@@ -33,6 +34,12 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
   final UserService _userService = UserService();
   bool _biometricEnabled = false;
   final GlobalKey<NavigatorState> _rightNavKey = GlobalKey<NavigatorState>();
+  String? _selectedSection;
+
+  void _openFromMenu(String title, Widget page) {
+    if (mounted) setState(() => _selectedSection = title);
+    _pushScreen(context, page);
+  }
 
   void _pushScreen(BuildContext context, Widget page) {
     final right = _rightNavKey.currentState;
@@ -81,14 +88,22 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
   }
 
   Widget _buildRightPanel() {
-    return Navigator(
-      key: _rightNavKey,
-      onGenerateRoute: (settings) {
-        if (settings.name == Navigator.defaultRouteName) {
-          return MaterialPageRoute(builder: (_) => const _SettingsHomePane());
-        }
-        return null;
-      },
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 0, 12, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF181818),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Navigator(
+        key: _rightNavKey,
+        onGenerateRoute: (settings) {
+          if (settings.name == Navigator.defaultRouteName) {
+            return MaterialPageRoute(builder: (_) => const _SettingsHomePane());
+          }
+          return null;
+        },
+      ),
     );
   }
 
@@ -270,178 +285,246 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
 
   Widget _buildMenuItems() {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildSectionHeader('SECURITY'),
-        _buildBiometricToggle(),
-        const SizedBox(height: 20),
+        _buildGroup([_buildBiometricToggle(first: true, last: true)]),
+        const SizedBox(height: 16),
         _buildSectionHeader('SETTINGS'),
-        _buildMenuItem(
-          icon: Icons.insights,
-          title: 'Usage Analytics',
-          onTap: () => _pushScreen(context, const UsageAnalyticsScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.subtitles,
-          title: 'Subtitle Settings',
-          onTap: () => _pushScreen(context, const SubtitleSettingsScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.download,
-          title: 'Download Settings',
-          onTap: () => _pushScreen(context, const DownloadsSettingsScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.person,
-          title: 'Profile Settings',
-          onTap: () => _pushScreen(context, const ProfileSettingsScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.tv,
-          title: 'Streaming Services',
-          onTap: () =>
-              _pushScreen(context, const StreamingProviderSettingsScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.tv_outlined,
-          title: 'TV Pairing',
-          onTap: () => _pushScreen(context, const TVPairingScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.health_and_safety,
-          title: 'Provider Health',
-          onTap: () => _pushScreen(context, const ProviderHealthScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.system_update,
-          title: 'Updates',
-          onTap: () => _pushScreen(context, const UpdatesScreen()),
-        ),
-        _buildMenuItem(
-          icon: Icons.info_outline,
-          title: 'About',
-          onTap: () => _pushScreen(context, const MaxStreamAboutScreen()),
-        ),
-        const SizedBox(height: 20),
-        _buildMenuItem(
-          icon: Icons.logout,
-          title: 'Sign Out',
-          onTap: () => _signOut(),
-          isDestructive: true,
-        ),
+        _buildGroup([
+          _buildMenuItem(
+            first: true,
+            icon: Icons.insights,
+            title: 'Usage Analytics',
+            subtitle: 'Active users, retention and countries',
+            onTap: () =>
+                _openFromMenu('Usage Analytics', const UsageAnalyticsScreen()),
+          ),
+          _buildMenuItem(
+            icon: Icons.subtitles,
+            title: 'Subtitle Settings',
+            subtitle: 'Caption appearance and language',
+            onTap: () => _openFromMenu(
+              'Subtitle Settings',
+              const SubtitleSettingsScreen(),
+            ),
+          ),
+          _buildMenuItem(
+            icon: Icons.download,
+            title: 'Download Settings',
+            subtitle: 'Download quality and storage',
+            onTap: () => _openFromMenu(
+              'Download Settings',
+              const DownloadsSettingsScreen(),
+            ),
+          ),
+          _buildMenuItem(
+            icon: Icons.person,
+            title: 'Profile Settings',
+            subtitle: 'Profile name, avatar and maturity',
+            onTap: () => _openFromMenu(
+              'Profile Settings',
+              const ProfileSettingsScreen(),
+            ),
+          ),
+          _buildMenuItem(
+            icon: Icons.tv,
+            title: 'Streaming Services',
+            subtitle: 'Connected providers and sources',
+            onTap: () => _openFromMenu(
+              'Streaming Services',
+              const StreamingProviderSettingsScreen(),
+            ),
+          ),
+          _buildMenuItem(
+            icon: Icons.tv_outlined,
+            title: 'TV Pairing',
+            subtitle: 'Pair a TV with your account',
+            onTap: () => _openFromMenu('TV Pairing', const TVPairingScreen()),
+          ),
+          _buildMenuItem(
+            icon: Icons.health_and_safety,
+            title: 'Provider Health',
+            subtitle: 'Check provider status',
+            onTap: () =>
+                _openFromMenu('Provider Health', const ProviderHealthScreen()),
+          ),
+          _buildMenuItem(
+            icon: Icons.system_update,
+            title: 'Updates',
+            subtitle: 'Check for app updates',
+            onTap: () => _openFromMenu('Updates', const UpdatesScreen()),
+          ),
+          _buildMenuItem(
+            first: false,
+            last: true,
+            icon: Icons.info_outline,
+            title: 'About',
+            subtitle: 'App info and legal',
+            onTap: () => _openFromMenu('About', const MaxStreamAboutScreen()),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        _buildSectionHeader('ACCOUNT'),
+        _buildGroup([
+          _buildMenuItem(
+            first: true,
+            last: true,
+            icon: Icons.logout,
+            title: 'Sign Out',
+            onTap: () => _signOut(),
+            isDestructive: true,
+          ),
+        ]),
       ],
     );
   }
 
-  Widget _buildSectionHeader(String title) {
+  Widget _buildGroup(List<Widget> children) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          title,
-          style: TextStyle(
-            color: Colors.grey[500],
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.2,
-          ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: 4),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(String title) {
+    final accent = KidsTheme.isKids
+        ? const Color(0xFF10B981)
+        : const Color(0xFFE50914);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 12, 32, 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: accent,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.4,
         ),
       ),
     );
   }
 
-  Widget _buildBiometricToggle() {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      child: ListTile(
-        leading: const Icon(Icons.fingerprint, color: Colors.white),
-        title: const Text(
-          'Biometric Lock',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
-        ),
-        subtitle: Text(
-          _biometricEnabled
-              ? 'Tap to disable'
-              : 'Tap to enable (requires authentication)',
-          style: TextStyle(color: Colors.grey[500], fontSize: 12),
-        ),
-        trailing: Switch(
-          value: _biometricEnabled,
-          onChanged: (value) async {
-            if (value) {
-              // Check if biometric is available
-              final available = await BiometricService.canUseBiometric();
-              if (!available) {
-                if (mounted) {
+  Widget _buildBiometricToggle({bool first = true, bool last = true}) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 72),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E),
+        borderRadius: _connectedShape(first, last),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            height: 32,
+            child: Icon(Icons.fingerprint, color: Colors.grey[300], size: 24),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Biometric Lock',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _biometricEnabled
+                      ? 'Tap to disable'
+                      : 'Tap to enable (requires authentication)',
+                  style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: _biometricEnabled,
+            onChanged: (value) async {
+              if (value) {
+                // Check if biometric is available
+                final available = await BiometricService.canUseBiometric();
+                if (!available) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Biometric authentication not available. Please set up a screen lock on your device first.',
+                        ),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                  }
+                  return;
+                }
+
+                // Prompt user to authenticate to verify they can use biometrics
+                final biometrics =
+                    await BiometricService.getAvailableBiometrics();
+                String reason = 'Authenticate to enable biometric lock';
+                if (biometrics.contains(BiometricType.face)) {
+                  reason = 'Scan your face to enable biometric lock';
+                } else if (biometrics.contains(BiometricType.fingerprint)) {
+                  reason = 'Scan your fingerprint to enable biometric lock';
+                }
+
+                final result = await BiometricService.authenticateDetailed(
+                  reason: reason,
+                  biometricOnly: false, // Allow PIN/password fallback
+                );
+
+                if (!result.success) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(result.error ?? 'Authentication failed.'),
+                        backgroundColor: Colors.orange,
+                      ),
+                    );
+                  }
+                  return;
+                }
+              }
+
+              final prefs = await SharedPreferences.getInstance();
+              if (mounted) {
+                setState(() => _biometricEnabled = value);
+                await prefs.setBool('biometric_lock', value);
+                if (value) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Biometric authentication not available. Please set up a screen lock on your device first.',
+                        'Biometric lock enabled. You will be prompted on next app launch.',
                       ),
-                      backgroundColor: Colors.red,
+                      backgroundColor: Colors.green,
                     ),
                   );
-                }
-                return;
-              }
-
-              // Prompt user to authenticate to verify they can use biometrics
-              final biometrics =
-                  await BiometricService.getAvailableBiometrics();
-              String reason = 'Authenticate to enable biometric lock';
-              if (biometrics.contains(BiometricType.face)) {
-                reason = 'Scan your face to enable biometric lock';
-              } else if (biometrics.contains(BiometricType.fingerprint)) {
-                reason = 'Scan your fingerprint to enable biometric lock';
-              }
-
-              final result = await BiometricService.authenticateDetailed(
-                reason: reason,
-                biometricOnly: false, // Allow PIN/password fallback
-              );
-
-              if (!result.success) {
-                if (mounted) {
+                } else {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(result.error ?? 'Authentication failed.'),
-                      backgroundColor: Colors.orange,
+                    const SnackBar(
+                      content: Text('Biometric lock disabled.'),
+                      backgroundColor: Colors.grey,
                     ),
                   );
                 }
-                return;
               }
-            }
-
-            final prefs = await SharedPreferences.getInstance();
-            if (mounted) {
-              setState(() => _biometricEnabled = value);
-              await prefs.setBool('biometric_lock', value);
-              if (value) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Biometric lock enabled. You will be prompted on next app launch.',
-                    ),
-                    backgroundColor: Colors.green,
-                  ),
-                );
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Biometric lock disabled.'),
-                    backgroundColor: Colors.grey,
-                  ),
-                );
-              }
-            }
-          },
-          activeColor: Colors.green,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        tileColor: Colors.transparent,
-        hoverColor: Colors.white.withAlpha(12),
-        splashColor: Colors.white.withAlpha(25),
+            },
+            activeColor: Colors.green,
+          ),
+        ],
       ),
     );
   }
@@ -450,30 +533,90 @@ class _MaxStreamMoreScreenState extends State<MaxStreamMoreScreen> {
     required IconData icon,
     required String title,
     required VoidCallback onTap,
+    bool first = false,
+    bool last = false,
     bool isDestructive = false,
+    String? subtitle,
   }) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      child: ListTile(
-        leading: Icon(icon, color: isDestructive ? Colors.red : Colors.white),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: isDestructive ? Colors.red : Colors.white,
-            fontWeight: FontWeight.w500,
-          ),
+    final isSelected = _selectedSection == title && !isDestructive;
+    final color = isDestructive ? Colors.red : Colors.white;
+    final accent = KidsTheme.isKids
+        ? const Color(0xFF10B981)
+        : const Color(0xFFE50914);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(first || last ? 20 : 5),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 72),
+        decoration: BoxDecoration(
+          color: isDestructive
+              ? const Color(0xFF1E1E1E)
+              : isSelected
+              ? accent.withValues(alpha: 0.18)
+              : const Color(0xFF1E1E1E),
+          borderRadius: _connectedShape(first, last),
+          border: isSelected
+              ? Border.all(color: accent.withValues(alpha: 0.45), width: 1)
+              : null,
         ),
-        trailing: const Icon(
-          Icons.arrow_forward_ios,
-          color: Colors.grey,
-          size: 16,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: Icon(
+                icon,
+                color: isDestructive ? Colors.red : Colors.grey[300],
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 15,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(
+              Icons.chevron_right,
+              color: isDestructive ? Colors.red : Colors.grey[500],
+              size: 22,
+            ),
+          ],
         ),
-        onTap: onTap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        tileColor: Colors.transparent,
-        hoverColor: Colors.white.withAlpha(12),
-        splashColor: Colors.white.withAlpha(25),
       ),
+    );
+  }
+
+  BorderRadius _connectedShape(bool first, bool last) {
+    const outer = Radius.circular(20);
+    const inner = Radius.circular(5);
+    return BorderRadius.only(
+      topLeft: first ? outer : inner,
+      topRight: first ? outer : inner,
+      bottomLeft: last ? outer : inner,
+      bottomRight: last ? outer : inner,
     );
   }
 
@@ -534,7 +677,6 @@ class _SettingsHomePane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFF121212),
       alignment: Alignment.center,
       child: Column(
         mainAxisSize: MainAxisSize.min,
