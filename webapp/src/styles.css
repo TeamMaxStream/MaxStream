@@ -4182,3 +4182,37 @@ select {
     display: flex;
   }
 }
+
+/* Mobile architecture choices */
+.app-drawer-app {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.app-drawer-arches {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 6px 12px;
+}
+
+.app-drawer-arch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-drawer-arch:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}

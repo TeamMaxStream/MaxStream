@@ -40,6 +40,7 @@ export default function Layout() {
   const [drawerOpen, setDrawerOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 768 : false,
   );
+  const [mobileAppsOpen, setMobileAppsOpen] = useState(false);
   const isPlayer = location.pathname.startsWith("/watch/");
 
   useEffect(() => {
@@ -176,17 +177,50 @@ export default function Layout() {
 
           <div className="app-drawer-section">
             <p className="app-drawer-section-title">Get apps</p>
-            <a
+            <button
+              type="button"
               className="app-drawer-app"
-              href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-arm64-v8a.apk"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setDrawerOpen(false)}
+              onClick={() => setMobileAppsOpen((open) => !open)}
+              aria-expanded={mobileAppsOpen}
             >
               <MobileIcon />
               <span>Mobile (Android)</span>
               <DownloadIcon width={16} height={16} />
-            </a>
+            </button>
+            {mobileAppsOpen && (
+              <div className="app-drawer-arches">
+                <a
+                  className="app-drawer-arch"
+                  href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-arm64-v8a.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <span>arm64-v8a</span>
+                  <DownloadIcon width={14} height={14} />
+                </a>
+                <a
+                  className="app-drawer-arch"
+                  href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-armeabi-v7a.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <span>armeabi-v7a</span>
+                  <DownloadIcon width={14} height={14} />
+                </a>
+                <a
+                  className="app-drawer-arch"
+                  href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-x86_64.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <span>x86_64</span>
+                  <DownloadIcon width={14} height={14} />
+                </a>
+              </div>
+            )}
             <a
               className="app-drawer-app"
               href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-tv.apk"
