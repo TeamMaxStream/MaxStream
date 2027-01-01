@@ -23,26 +23,13 @@ import {
 
 const NAV_ITEMS = [
   { to: "/", label: "Home", icon: HomeIcon, end: true },
-  { to: "/list/popular-movies", label: "Movie", icon: StarIcon },
-  { to: "/series", label: "TV show", icon: TvIcon },
-  { to: "/genres", label: "Animation", icon: GenreIcon },
-  { to: "/list/on-the-air", label: "Short Dramas", icon: TvIcon },
-  { to: "/list/airing-today", label: "Midnight", icon: StarIcon },
-  { to: "/status", label: "Sports", icon: GenreIcon },
-  { to: "/list/trending-series", label: "Recently Updated", icon: HistoryIcon },
-  { to: "/list/top-rated-movies", label: "Ranking", icon: StarIcon },
-  { to: "/list/trending-movies", label: "Featured Collections", icon: LibraryIcon },
+  { to: "/list/popular-movies", label: "Movies", icon: StarIcon },
+  { to: "/series", label: "TV Shows", icon: TvIcon },
+  { to: "/genres", label: "Genres", icon: GenreIcon },
   { to: "/library", label: "Library", icon: LibraryIcon },
+  { to: "/history", label: "History", icon: HistoryIcon },
   { to: "/downloads", label: "Downloads", icon: DownloadIcon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
-];
-
-const SHORTCUTS = [
-  { to: "/list/popular-series", label: "Western TV" },
-  { to: "/genres", label: "Anime" },
-  { to: "/series", label: "K-Drama" },
-  { to: "/list/top-rated-series", label: "C-Drama" },
-  { to: "/list/on-the-air", label: "Thai-Drama" },
 ];
 
 export default function Layout() {
@@ -135,14 +122,6 @@ export default function Layout() {
           </button>
         </div>
       </header>
-
-      <div className="shortcut-bar" aria-label="Shortcuts">
-        {SHORTCUTS.map((item) => (
-          <Link key={item.label} to={item.to} className="shortcut-chip">
-            {item.label}
-          </Link>
-        ))}
-      </div>
 
       <div className="app-body">
         {drawerOpen && (
