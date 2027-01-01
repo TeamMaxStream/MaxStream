@@ -20,6 +20,7 @@ interface HomeData {
   popularMovies: MediaItem[];
   topRatedMovies: MediaItem[];
   comingSoon: MediaItem[];
+  trendingSeries: MediaItem[];
 }
 
 const EMPTY: HomeData = {
@@ -28,6 +29,7 @@ const EMPTY: HomeData = {
   popularMovies: [],
   topRatedMovies: [],
   comingSoon: [],
+  trendingSeries: [],
 };
 
 export default function HomePage() {
@@ -146,6 +148,10 @@ export default function HomePage() {
           media_type: "movie" as const,
         })),
         comingSoon,
+        trendingSeries: trendingSeries.map((item) => ({
+          ...item,
+          media_type: "tv" as const,
+        })),
       });
       setLoading(false);
     })();
@@ -160,6 +166,7 @@ export default function HomePage() {
   const filteredTopRatedMovies = filterForKids(data.topRatedMovies);
   const filteredComingSoon = filterForKids(data.comingSoon);
   const filteredHero = filterForKids(data.hero);
+  const filteredTrendingSeries = filterForKids(data.trendingSeries);
 
   const removeContinue = (progress: WatchProgress) => {
     removeProgress(progress.key);
@@ -220,6 +227,13 @@ export default function HomePage() {
         mediaType="movie"
         loading={loading}
         seeMoreTo="/list/top-rated-movies"
+      />
+      <MediaRow
+        title="Trending TV"
+        items={filteredTrendingSeries}
+        mediaType="tv"
+        loading={loading}
+        seeMoreTo="/list/trending-series"
       />
       <MediaRow
         title="Coming Soon"

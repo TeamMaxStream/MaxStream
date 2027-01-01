@@ -6,27 +6,43 @@ import SplashScreen from "./SplashScreen";
 import { useSyncState } from "../lib/useSyncState";
 import {
   AccountIcon,
+  CloseIcon,
   DesktopIcon,
   DownloadIcon,
   GenreIcon,
+  HistoryIcon,
   HomeIcon,
   LibraryIcon,
   MenuIcon,
   MobileIcon,
   SearchIcon,
   SettingsIcon,
+  StarIcon,
   TvIcon,
 } from "./AppIcon";
 
-const APPS_URL = "https://maxstream.top";
-
 const NAV_ITEMS = [
   { to: "/", label: "Home", icon: HomeIcon, end: true },
-  { to: "/search", label: "Search", icon: SearchIcon },
-  { to: "/series", label: "Series", icon: TvIcon },
-  { to: "/genres", label: "Genres", icon: GenreIcon },
+  { to: "/list/popular-movies", label: "Movie", icon: StarIcon },
+  { to: "/series", label: "TV show", icon: TvIcon },
+  { to: "/genres", label: "Animation", icon: GenreIcon },
+  { to: "/list/on-the-air", label: "Short Dramas", icon: TvIcon },
+  { to: "/list/airing-today", label: "Midnight", icon: StarIcon },
+  { to: "/status", label: "Sports", icon: GenreIcon },
+  { to: "/list/trending-series", label: "Recently Updated", icon: HistoryIcon },
+  { to: "/list/top-rated-movies", label: "Ranking", icon: StarIcon },
+  { to: "/list/trending-movies", label: "Featured Collections", icon: LibraryIcon },
   { to: "/library", label: "Library", icon: LibraryIcon },
   { to: "/downloads", label: "Downloads", icon: DownloadIcon },
+  { to: "/settings", label: "Settings", icon: SettingsIcon },
+];
+
+const SHORTCUTS = [
+  { to: "/list/popular-series", label: "Western TV" },
+  { to: "/genres", label: "Anime" },
+  { to: "/series", label: "K-Drama" },
+  { to: "/list/top-rated-series", label: "C-Drama" },
+  { to: "/list/on-the-air", label: "Thai-Drama" },
 ];
 
 export default function Layout() {
@@ -34,7 +50,9 @@ export default function Layout() {
   const sync = useSyncState();
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : false,
+  );
   const isPlayer = location.pathname.startsWith("/watch/");
 
   useEffect(() => {
@@ -63,6 +81,7 @@ export default function Layout() {
   return (
     <div className={`app-shell ${drawerOpen ? "drawer-open" : ""}`}>
       <SplashScreen />
+
       <header className="topbar">
         <button
           type="button"
@@ -77,31 +96,23 @@ export default function Layout() {
           <img src="/maxstream-logo.png" alt="" />
           <span>MaxStream</span>
         </Link>
+        <button
+          type="button"
+          className="topbar-searchbox"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search movies and TV shows"
+        >
+          <SearchIcon />
+          <span>Search movies / TV Shows</span>
+        </button>
         <div className="topbar-actions">
-          <button
-            type="button"
-            className="topbar-search"
-            aria-label="Search"
-            onClick={() => setSearchOpen(true)}
-          >
-            <SearchIcon />
-          </button>
-          <a
-            className="topbar-download topbar-desktop-only"
-            href={APPS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Download MaxStream apps"
-          >
+          <Link className="topbar-history" to="/history" aria-label="Watch history">
+            <HistoryIcon width={18} height={18} />
+            <span>Watch history</span>
+          </Link>
+          <Link className="topbar-download topbar-desktop-only" to="/downloads">
             <DownloadIcon width={18} height={18} />
-            <span>Get apps</span>
-          </a>
-          <Link
-            className="topbar-search topbar-desktop-only"
-            to="/settings"
-            aria-label="Settings"
-          >
-            <SettingsIcon width={18} height={18} />
+            <span>Downloads</span>
           </Link>
           <button
             type="button"
@@ -125,78 +136,65 @@ export default function Layout() {
         </div>
       </header>
 
-      <div className="app-body">
-      {drawerOpen && (
-        <div
-          className="drawer-backdrop"
-          onClick={() => setDrawerOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-      <aside
-        className={`app-drawer ${drawerOpen ? "open" : ""}`}
-        aria-label="Navigation menu"
-      >
-        <div className="app-drawer-header">
-          <Link
-            className="brand"
-            to="/"
-            aria-label="MaxStream home"
-            onClick={() => setDrawerOpen(false)}
-          >
-            <img src="/maxstream-logo.png" alt="" />
-            <span>MaxStream</span>
+      <div className="shortcut-bar" aria-label="Shortcuts">
+        {SHORTCUTS.map((item) => (
+          <Link key={item.label} to={item.to} className="shortcut-chip">
+            {item.label}
           </Link>
-          <button
-            type="button"
-            className="topbar-search"
-            aria-label="Close menu"
+        ))}
+      </div>
+
+      <div className="app-body">
+        {drawerOpen && (
+          <div
+            className="drawer-backdrop"
             onClick={() => setDrawerOpen(false)}
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+            aria-hidden="true"
+          />
+        )}
+        <aside
+          className={`app-drawer ${drawerOpen ? "open" : ""}`}
+          aria-label="Navigation menu"
+        >
+          <div className="app-drawer-header">
+            <Link
+              className="brand"
+              to="/"
+              aria-label="MaxStream home"
+              onClick={() => setDrawerOpen(false)}
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-        <nav className="app-drawer-nav" aria-label="Main navigation">
-          {NAV_ITEMS.filter((item) => item.to !== "/search").map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `app-drawer-link ${isActive ? "active" : ""}`
-                }
-                onClick={() => setDrawerOpen(false)}
-              >
-                <Icon />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-          <NavLink
-            to="/settings"
-            className={({ isActive }) =>
-              `app-drawer-link ${isActive ? "active" : ""}`
-            }
-            onClick={() => setDrawerOpen(false)}
-          >
-            <SettingsIcon />
-            <span>Settings</span>
-          </NavLink>
+              <img src="/maxstream-logo.png" alt="" />
+              <span>MaxStream</span>
+            </Link>
+            <button
+              type="button"
+              className="topbar-search"
+              aria-label="Close menu"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+          <nav className="app-drawer-nav" aria-label="Main navigation">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `app-drawer-link ${isActive ? "active" : ""}`
+                  }
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <Icon />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+
           <div className="app-drawer-section">
             <p className="app-drawer-section-title">Get apps</p>
             <a
@@ -233,29 +231,34 @@ export default function Layout() {
               <DownloadIcon width={16} height={16} />
             </a>
           </div>
-        </nav>
-      </aside>
+        </aside>
 
-      <main className="page">
-        <Outlet />
-      </main>
+        <main className="page">
+          <Outlet />
+        </main>
       </div>
 
       <nav className="bottom-nav" aria-label="Main navigation">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) => (isActive ? "active" : "")}
-            >
-              <Icon />
-              <span>{item.label}</span>
-            </NavLink>
-          );
-        })}
+        <NavLink to="/" end>
+          <HomeIcon />
+          <span>Home</span>
+        </NavLink>
+        <NavLink to="/list/popular-movies">
+          <StarIcon />
+          <span>Movie</span>
+        </NavLink>
+        <NavLink to="/series">
+          <TvIcon />
+          <span>TV</span>
+        </NavLink>
+        <NavLink to="/search">
+          <SearchIcon />
+          <span>Search</span>
+        </NavLink>
+        <NavLink to="/library">
+          <LibraryIcon />
+          <span>Library</span>
+        </NavLink>
       </nav>
 
       <SearchPanel open={searchOpen} onClose={() => setSearchOpen(false)} />

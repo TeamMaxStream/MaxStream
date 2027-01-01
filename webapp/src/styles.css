@@ -4027,3 +4027,158 @@ select {
     padding-right: clamp(24px, 4vw, 56px);
   }
 }
+
+/* ===== Moviebox-style shell ===== */
+.topbar-searchbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  max-width: 520px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: left;
+}
+
+.topbar-searchbox:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text);
+}
+
+.topbar-history,
+.topbar-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.topbar-history:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.shortcut-bar {
+  display: flex;
+  gap: 8px;
+  padding: 10px clamp(16px, 4vw, 48px);
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(11, 11, 16, 0.6);
+  scrollbar-width: none;
+}
+
+.shortcut-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.shortcut-chip {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shortcut-chip:hover {
+  background: var(--primary);
+  border-color: transparent;
+  color: #fff;
+}
+
+@media (min-width: 1024px) {
+  .shortcut-bar {
+    display: none;
+  }
+  .topbar-menu {
+    display: grid;
+  }
+}
+
+@media (max-width: 1023px) {
+  .topbar-searchbox span {
+    display: none;
+  }
+  .topbar-searchbox {
+    flex: 0 0 auto;
+    width: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar-history span,
+  .topbar-download span {
+    display: none;
+  }
+  .topbar-history,
+  .topbar-download {
+    width: 42px;
+    padding: 0;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+}
+
+/* Desktop persistent sidebar like Moviebox */
+.app-body {
+  display: contents;
+}
+
+@media (min-width: 1024px) {
+  .app-body {
+    display: flex;
+    align-items: flex-start;
+  }
+  .app-drawer {
+    position: static;
+    transform: none;
+    height: calc(100vh - 66px);
+    flex-shrink: 0;
+    width: 260px;
+    border-radius: 0;
+    box-shadow: none;
+    transition: width 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), padding 0.24s ease;
+  }
+  .app-drawer.open,
+  .app-shell.drawer-open .app-drawer {
+    transform: none;
+  }
+  .app-shell:not(.drawer-open) .app-drawer {
+    width: 0;
+    padding: 0;
+    overflow: hidden;
+    border-right: 0;
+  }
+  .app-shell.drawer-open .drawer-backdrop {
+    display: none;
+  }
+  .page {
+    flex: 1;
+    max-width: none;
+    margin: 0;
+    min-width: 0;
+  }
+  .app-shell.drawer-open .bottom-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .bottom-nav {
+    display: flex;
+  }
+}
