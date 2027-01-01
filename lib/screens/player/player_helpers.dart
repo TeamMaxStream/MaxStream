@@ -83,40 +83,6 @@ extension _PlayerHelpers on _M3U8VideoPlayerScreenState {
     return result;
   }
 
-  /// English subtitle of the server being switched to: "English",
-  /// "English CC", "British English" or a bare `en`/`eng` code. Prefers the
-  /// target server's own group, then a captioned (CC/SDH) track within it.
-  _SubtitleTrack? _pickEnglishSubtitleTrack(String group) {
-    bool english(String label) {
-      final tokens = label
-          .toLowerCase()
-          .split(RegExp(r'[^a-z0-9]+'))
-          .where((t) => t.isNotEmpty);
-      return tokens.any((t) => t == 'english' || t == 'en' || t == 'eng');
-    }
-
-    bool captioned(String label) {
-      final tokens = label.toLowerCase().split(RegExp(r'[^a-z0-9]+'));
-      return tokens.any(
-        (t) =>
-            t == 'cc' ||
-            t == 'sdh' ||
-            t == 'caption' ||
-            t == 'captions' ||
-            t.startsWith('hearing'),
-      );
-    }
-
-    final englishTracks = _subtitleTracks
-        .where((t) => english(t.label))
-        .toList();
-    if (englishTracks.isEmpty) return null;
-    final own = englishTracks.where((t) => t.group == group).toList();
-    final pool = own.isNotEmpty ? own : englishTracks;
-    final captionedTracks = pool.where((t) => captioned(t.label)).toList();
-    return (captionedTracks.isNotEmpty ? captionedTracks : pool).first;
-  }
-
   /// Display identity for a subtitle tile: owning server group + track label.
   /// Used both as the selection value and the subtitle button label, so the
   /// value stays unique across servers (e.g. "RPM via Vidflix · English").

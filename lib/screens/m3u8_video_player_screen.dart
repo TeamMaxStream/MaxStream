@@ -382,7 +382,8 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
             defaultTrack ??= track;
           }
         }
-        initialSubtitle = englishCcTrack ?? englishTrack ?? defaultTrack;
+        initialSubtitle =
+            englishCcTrack ?? englishTrack ?? defaultTrack ?? subtitleTracks.firstOrNull;
         var initialSubtitles = const <Subtitle>[];
         if (initialSubtitle != null) {
           try {
@@ -558,12 +559,15 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
       // start watching: keep whatever the user had before.
       shouldPlay: shouldPlay ?? _userWantsPlayback,
     );
-    if (ok) {
+    if (ok && mounted) {
       final key = _serverIdentity(server);
       _selectedServerKey = key;
       // A server that just played is not failed: drop it from the dead list so
       // the next recovery round can consider it again.
       _failedServerKeys.remove(key);
+      final group = _serverSubtitleGroup(server);
+      _subtitleTracks = _unionSubtitleTracks();
+      await _autoSelectEnglishSubtitle(group);
     }
     return ok;
   }
@@ -1016,17 +1020,51 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
   /// Applies the English track picked above after a server switch. Quiet by
   /// design: a missing caption file must not toast over the new server.
   Future<void> _autoSelectEnglishSubtitle(String group) async {
-    final track = _pickEnglishSubtitleTrack(group);
-    if (track == null) return; // no English on this server -> stays Off
+    _subtitleTracks = _unionSubtitleTracks();
+    final groupTracks =
+        _subtitleTracks.where((t) => t.group == group).toList();
+    final pool = groupTracks.isNotEmpty ? groupTracks : _subtitleTracks;
+    if (pool.isEmpty) return;
+    _SubtitleTrack? track;
+    for (final t in pool) {
+      final tokens = t.label.toLowerCase().split(RegExp(r'[^a-z0-9]+'));
+      final isEng = tokens.any((x) => x == 'english' || x == 'en' || x == 'eng');
+      final isCc = tokens.any(
+        (x) =>
+            x == 'cc' ||
+            x == 'sdh' ||
+            x == 'caption' ||
+            x == 'captions' ||
+            x.startsWith('hearing'),
+      );
+      if (isEng && isCc) {
+        track = t;
+        break;
+      }
+    }
+    if (track == null) {
+      for (final t in pool) {
+        final tokens = t.label.toLowerCase().split(RegExp(r'[^a-z0-9]+'));
+        if (tokens.any((x) => x == 'english' || x == 'en' || x == 'eng')) {
+          track = t;
+          break;
+        }
+      }
+    }
+    track ??= pool.firstWhere(
+      (t) => t.isDefault,
+      orElse: () => pool.first,
+    );
+    final chosen = track;
     try {
       final cues = await _fetchSubtitles(
-        track,
-        track.headers.isNotEmpty ? track.headers : _streamHeaders,
+        chosen,
+        chosen.headers.isNotEmpty ? chosen.headers : _streamHeaders,
       );
       if (!mounted || cues.isEmpty) return;
       setState(() {
-        _selectedSubtitle.value = _subtitleTileValue(track);
-        _selectedSubtitleUrl = track.url;
+        _selectedSubtitle.value = _subtitleTileValue(chosen);
+        _selectedSubtitleUrl = chosen.url;
         _activeSubtitles.value = cues;
       });
     } catch (error) {
@@ -1930,6 +1968,7 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
         );
         if (mounted) {
           setState(() => _selectedServerKey = _serverIdentity(resolved));
+          await _autoSelectEnglishSubtitle(_serverSubtitleGroup(resolved));
         }
       } else {
         await _switchServer(resolved);
