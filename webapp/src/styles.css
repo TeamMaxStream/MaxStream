@@ -3408,3 +3408,173 @@ img {
     display: none;
   }
 }
+
+/* ===== Search panel popup ===== */
+.search-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: start center;
+  padding: 80px 16px 16px;
+  overflow-y: auto;
+}
+
+.search-panel {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 120px);
+  background: linear-gradient(180deg, rgba(24, 24, 30, 0.98), rgba(16, 16, 22, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.search-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.search-panel-header input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.search-panel-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  border: 0;
+}
+
+.search-panel-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.search-panel-body {
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.search-panel-section p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.search-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 12px;
+}
+
+.search-panel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.search-panel-poster {
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.search-panel-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.search-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.search-panel-year {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.search-panel-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* Hide drawer backdrop on desktop (persistent sidebar) */
+@media (min-width: 1024px) {
+  .drawer-backdrop {
+    display: none;
+  }
+}
+
+/* ===== Drawer app downloads ===== */
+.app-drawer-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-drawer-section-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.app-drawer-app {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--text);
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.app-drawer-app:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateX(4px);
+}
+
+.app-drawer-app span {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}

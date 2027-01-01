@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import AccountModal from "./AccountModal";
+import SearchPanel from "./SearchPanel";
 import SplashScreen from "./SplashScreen";
 import { useSyncState } from "../lib/useSyncState";
 import {
   AccountIcon,
+  DesktopIcon,
   DownloadIcon,
   GenreIcon,
   HomeIcon,
   LibraryIcon,
   MenuIcon,
+  MobileIcon,
   SearchIcon,
   SettingsIcon,
   TvIcon,
@@ -30,6 +33,7 @@ export default function Layout() {
   const location = useLocation();
   const sync = useSyncState();
   const [accountOpen, setAccountOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : false
   );
@@ -75,22 +79,15 @@ export default function Layout() {
           <img src="/maxstream-logo.png" alt="" />
           <span>MaxStream</span>
         </Link>
-        <nav className="desktop-nav" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) => (isActive ? "active" : "")}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
         <div className="topbar-actions">
-          <Link className="topbar-search" to="/search" aria-label="Search">
+          <button
+            type="button"
+            className="topbar-search"
+            aria-label="Search"
+            onClick={() => setSearchOpen(true)}
+          >
             <SearchIcon />
-          </Link>
+          </button>
           <a
             className="topbar-download topbar-desktop-only"
             href={APPS_URL}
@@ -174,7 +171,7 @@ export default function Layout() {
           </button>
         </div>
         <nav className="app-drawer-nav" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => item.to !== "/search").map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -201,16 +198,42 @@ export default function Layout() {
             <SettingsIcon />
             <span>Settings</span>
           </NavLink>
-          <a
-            className="app-drawer-link"
-            href={APPS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => setDrawerOpen(false)}
-          >
-            <DownloadIcon />
-            <span>Get apps</span>
-          </a>
+          <div className="app-drawer-section">
+            <p className="app-drawer-section-title">Get apps</p>
+            <a
+              className="app-drawer-app"
+              href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-arm64-v8a.apk"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <MobileIcon />
+              <span>Mobile (Android)</span>
+              <DownloadIcon width={16} height={16} />
+            </a>
+            <a
+              className="app-drawer-app"
+              href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/maxstream-tv.apk"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <TvIcon />
+              <span>Android TV</span>
+              <DownloadIcon width={16} height={16} />
+            </a>
+            <a
+              className="app-drawer-app"
+              href="https://github.com/TeamMaxStream/MaxStream/releases/latest/download/MaxStream-Desktop.msi"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <DesktopIcon />
+              <span>Desktop (Windows)</span>
+              <DownloadIcon width={16} height={16} />
+            </a>
+          </div>
         </nav>
       </aside>
 
@@ -235,6 +258,7 @@ export default function Layout() {
         })}
       </nav>
 
+      <SearchPanel open={searchOpen} onClose={() => setSearchOpen(false)} />
       <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </div>
   );

@@ -143,6 +143,21 @@ export const RefreshIcon = (props: IconProps) => (
   </svg>
 );
 
+export const MobileIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <rect x="7" y="2" width="10" height="20" rx="2" />
+    <path d="M11 18h2" />
+  </svg>
+);
+
+export const DesktopIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <rect x="2" y="3" width="20" height="14" rx="2" />
+    <path d="M8 21h8" />
+    <path d="M12 17v4" />
+  </svg>
+);
+
 export const DownloadIcon = (props: IconProps) => (
   <svg {...base(props)}>
     <path d="M12 3v12" />
