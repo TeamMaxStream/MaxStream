@@ -34,9 +34,7 @@ export default function Layout() {
   const sync = useSyncState();
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 1024 : false
-  );
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const isPlayer = location.pathname.startsWith("/watch/");
 
   useEffect(() => {

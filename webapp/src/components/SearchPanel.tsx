@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import type { MediaItem } from "../types";
 import { isTmdbConfigured, tmdb, itemTitle, itemYear, posterUrl } from "../lib/tmdb";
 import { filterForKids } from "../lib/kidsFilter";
@@ -21,7 +21,6 @@ interface Props {
 }
 
 export default function SearchPanel({ open, onClose }: Props) {
-  const navigate = useNavigate();
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MediaItem[]>([]);
@@ -103,13 +102,6 @@ export default function SearchPanel({ open, onClose }: Props) {
 
   if (!open) return null;
 
-  const goFull = () => {
-    if (input.trim()) {
-      navigate(`/search?q=${encodeURIComponent(input.trim())}`);
-      onClose();
-    }
-  };
-
   return (
     <div className="search-panel-backdrop" onClick={onClose} aria-hidden="true">
       <div
@@ -126,7 +118,7 @@ export default function SearchPanel({ open, onClose }: Props) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") goFull();
+              if (e.key === "Enter") onClose();
               if (e.key === "Escape") onClose();
             }}
             autoFocus
@@ -227,7 +219,7 @@ export default function SearchPanel({ open, onClose }: Props) {
             {!loading && results.length > 0 && (
               <>
                 <div className="search-panel-grid">
-                  {results.slice(0, 12).map((item) => {
+                  {results.slice(0, 24).map((item) => {
                     const type = item.media_type === "tv" ? "tv" : "movie";
                     return (
                       <Link
@@ -255,13 +247,6 @@ export default function SearchPanel({ open, onClose }: Props) {
                     );
                   })}
                 </div>
-                {results.length > 12 && (
-                  <div className="search-panel-more">
-                    <button type="button" className="button secondary" onClick={goFull}>
-                      See all results
-                    </button>
-                  </div>
-                )}
               </>
             )}
           </div>
