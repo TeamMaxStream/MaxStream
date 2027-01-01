@@ -107,6 +107,13 @@ class WebStreamService {
       'movieUrl': 'https://cinemaos.tech/player/{id}',
       'tvUrl': 'https://cinemaos.tech/player/{id}/{season}/{episode}',
     },
+    {
+      'name': 'MultiEmbed (jtgflix)',
+      'id': 'multiembed',
+      'movieUrl': 'https://multiembed.mov/?video_id={id}&tmdb=1',
+      'tvUrl':
+          'https://multiembed.mov/?video_id={id}&tmdb=1&s={season}&e={episode}',
+    },
   ];
 
   /// Resolve a stream URL from a specific server.

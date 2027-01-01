@@ -42,6 +42,7 @@ class _WebVideoPlayerScreenState extends State<WebVideoPlayerScreen> {
   void initState() {
     super.initState();
     _viewType = 'maxstream-player-${DateTime.now().millisecondsSinceEpoch}';
+    _currentTitle = widget.title;
 
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
@@ -216,6 +217,7 @@ class _WebVideoPlayerScreenState extends State<WebVideoPlayerScreen> {
           isMovie: widget.isMovie,
           season: widget.season,
           episode: widget.episode,
+          title: _currentTitle.isNotEmpty ? _currentTitle : widget.title,
         );
       } else {
         // Try all servers
@@ -276,7 +278,10 @@ class _WebVideoPlayerScreenState extends State<WebVideoPlayerScreen> {
         ? await TmdbApiService.getMovieDetails(id)
         : await TmdbApiService.getSeriesDetails(id);
 
-    if (details == null) return;
+    if (details == null) {
+      _currentTitle = widget.title;
+      return;
+    }
 
     if (widget.isMovie) {
       _currentTitle = details['title']?.toString() ?? widget.title;

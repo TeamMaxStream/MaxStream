@@ -743,6 +743,8 @@ class StreamExtractor(private val context: Context) {
 
             // NetMirror (netmirror.ltd / netmirror.film) now plays through the
             // Moonflix HLS API, which the MaxStream API Worker resolves.
+            val encodedTitle = java.net.URLEncoder.encode(request.title, Charsets.UTF_8.name())
+
             servers += StreamServer(
                 "NetMirror",
                 "$MAX_STREAM_API/v1/stream" +
@@ -750,7 +752,22 @@ class StreamExtractor(private val context: Context) {
                     "&type=${if (request.isMovie) "movie" else "tv"}" +
                     "&season=${request.season}" +
                     "&episode=${request.episode}" +
-                    "&server=netmirror",
+                    "&server=netmirror" +
+                    "&title=$encodedTitle",
+            )
+
+            // Nimbus via the MaxStream API (title-keyed). Added so the server
+            // picker always offers a working Nimbus entry even when the native
+            // MovieBox subject lookup fails.
+            servers += StreamServer(
+                "Nimbus",
+                "$MAX_STREAM_API/v1/stream" +
+                    "?tmdb=$id" +
+                    "&type=${if (request.isMovie) "movie" else "tv"}" +
+                    "&season=${request.season}" +
+                    "&episode=${request.episode}" +
+                    "&server=nimbus" +
+                    "&title=$encodedTitle",
             )
 
             // Hosted extractor API: resolves the title through its own provider
@@ -761,7 +778,8 @@ class StreamExtractor(private val context: Context) {
                     "?tmdb=$id" +
                     "&type=${if (request.isMovie) "movie" else "tv"}" +
                     "&season=${request.season}" +
-                    "&episode=${request.episode}",
+                    "&episode=${request.episode}" +
+                    "&title=$encodedTitle",
             )
 
             servers += StreamServer(
