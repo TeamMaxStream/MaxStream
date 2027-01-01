@@ -30,7 +30,9 @@ export default function Layout() {
   const location = useLocation();
   const sync = useSyncState();
   const [accountOpen, setAccountOpen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : false
+  );
   const isPlayer = location.pathname.startsWith("/watch/");
 
   useEffect(() => {
@@ -38,7 +40,9 @@ export default function Layout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    setDrawerOpen(false);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setDrawerOpen(false);
+    }
   }, [location.pathname]);
 
   if (isPlayer) {
@@ -55,7 +59,7 @@ export default function Layout() {
     .toUpperCase();
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${drawerOpen ? "drawer-open" : ""}`}>
       <SplashScreen />
       <header className="topbar">
         <button

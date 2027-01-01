@@ -70,12 +70,13 @@ img {
   z-index: 50;
   display: flex;
   align-items: center;
-  gap: 28px;
-  height: 64px;
+  gap: 20px;
+  height: 68px;
   padding: 0 clamp(16px, 4vw, 48px);
-  background: rgba(18, 18, 18, 0.92);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(14px);
+  background: linear-gradient(180deg, rgba(20, 20, 24, 0.96), rgba(14, 14, 18, 0.92));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 .brand {
@@ -85,13 +86,18 @@ img {
   font-size: 20px;
   font-weight: 800;
   letter-spacing: 0.2px;
+  background: linear-gradient(120deg, #fff, #b7c3ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .brand img {
   width: 34px;
   height: 34px;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(108, 140, 255, 0.35);
 }
 
 .desktop-nav {
@@ -3321,13 +3327,15 @@ img {
   left: 0;
   bottom: 0;
   z-index: 80;
-  width: min(320px, 82vw);
-  background: rgba(18, 18, 18, 0.98);
+  width: min(300px, 84vw);
+  background: linear-gradient(180deg, rgba(22, 22, 28, 0.98), rgba(14, 14, 20, 0.98));
   border-right: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.5);
   transform: translateX(-100%);
-  transition: transform 0.22s ease;
-  padding: 16px;
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  padding: 20px 16px;
   overflow-y: auto;
+  backdrop-filter: blur(18px);
 }
 
 .app-drawer.open {
@@ -3357,16 +3365,19 @@ img {
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
 .app-drawer-link:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateX(4px);
 }
 
 .app-drawer-link.active {
   color: #fff;
-  background: var(--primary);
+  background: linear-gradient(90deg, var(--primary), var(--primary-hover));
+  box-shadow: 0 6px 18px rgba(108, 140, 255, 0.35);
 }
 
 @media (min-width: 1024px) {
@@ -3383,6 +3394,17 @@ img {
     display: none;
   }
   .desktop-nav {
+    display: none;
+  }
+}
+
+/* ===== Desktop persistent drawer ===== */
+@media (min-width: 1024px) {
+  .app-shell.drawer-open .page {
+    padding-left: 324px;
+    transition: padding-left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .app-shell.drawer-open .bottom-nav {
     display: none;
   }
 }
