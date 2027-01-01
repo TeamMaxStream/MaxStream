@@ -1,18 +1,18 @@
 :root {
-  --bg: #121212;
-  --bg-soft: #171717;
-  --surface: #1e1e1e;
-  --surface-2: #262626;
-  --surface-3: #2f2f2f;
-  --line: #3a3a3a;
-  --text: #f5f5f5;
-  --muted: #a8a8a8;
-  --primary: #f44336;
-  --primary-hover: #ff5a4e;
-  --primary-dim: rgba(244, 67, 54, 0.16);
-  --green: #4caf50;
-  --amber: #ffb300;
-  --radius: 12px;
+  --bg: #0b0b10;
+  --bg-soft: #12121a;
+  --surface: #16161f;
+  --surface-2: #1f1f2a;
+  --surface-3: #2a2a38;
+  --line: #2f2f3f;
+  --text: #f5f5fa;
+  --muted: #9a9ab0;
+  --primary: #e50914;
+  --primary-hover: #ff1f2d;
+  --primary-dim: rgba(229, 9, 20, 0.18);
+  --green: #22c55e;
+  --amber: #f5b301;
+  --radius: 14px;
   --max-width: 1480px;
   color-scheme: dark;
   font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -32,7 +32,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(229, 9, 20, 0.08), transparent 60%),
+    var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
@@ -349,6 +350,11 @@ img {
 .page-heading h1 {
   margin: 0 0 6px;
   font-size: clamp(26px, 3vw, 36px);
+  letter-spacing: -0.3px;
+  background: linear-gradient(120deg, #fff, #b7c3ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .page-heading p {
@@ -427,8 +433,8 @@ img {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(18, 18, 18, 0.95) 0%, rgba(18, 18, 18, 0.55) 48%, rgba(18, 18, 18, 0.18) 100%),
-    linear-gradient(0deg, var(--bg) 0%, rgba(18, 18, 18, 0) 42%);
+    linear-gradient(90deg, rgba(11, 11, 16, 0.95) 0%, rgba(11, 11, 16, 0.55) 48%, rgba(11, 11, 16, 0.18) 100%),
+    linear-gradient(0deg, var(--bg) 0%, rgba(11, 11, 16, 0) 42%);
 }
 
 .hero-content {
@@ -440,7 +446,7 @@ img {
 .hero-kicker {
   display: inline-block;
   margin-bottom: 10px;
-  color: #ff8f87;
+  color: var(--primary-hover);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 1.4px;
@@ -790,7 +796,11 @@ img {
 }
 
 .media-card:hover {
-  transform: translateY(-4px);
+  transform: translateY(-6px) scale(1.02);
+}
+
+.media-card:hover .media-card-poster {
+  box-shadow: 0 16px 40px rgba(229, 9, 20, 0.25);
 }
 
 .media-card-poster {
