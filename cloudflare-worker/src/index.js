@@ -20,7 +20,7 @@ const NETMIRROR_BASE = NETMIRROR_BASES[0];
 const MOONFLIX_API = "https://moon2377-001-site1.itempurl.com/api/stream";
 const MOONFLIX_REFERER = "https://player.moonflix.website/";
 const NIMBUS_API = "https://h5-api.aoneroom.com";
-const NIMBUS_SITE = "https://moviebox01.com";
+const NIMBUS_SITE = "https://moviebox26.com";
 const MEDIA_RELAY_DEFAULT = "https://media-proxy-vercel.vercel.app/api/media";
 const PROVIDER_RELAY = "https://media-proxy-vercel.vercel.app/api/relay-node";
 const PRIMEMIRROR_API = "https://media-proxy-vercel.vercel.app/api/net11";
@@ -341,7 +341,7 @@ export default {
     // requires a browser User-Agent and the moviebox01 Referer. Without the
     // Referer it answers 429; without the User-Agent it answers 428.
     if (url && url.includes("hakunaymatata.com")) {
-      return { "User-Agent": USER_AGENT, Referer: "https://moviebox01.com/" };
+      return { "User-Agent": USER_AGENT, Referer: "https://moviebox26.com/" };
     }
 
     const headers = { "User-Agent": USER_AGENT };
@@ -762,7 +762,7 @@ export default {
   },
 
   // === Nimbus Extractor ===
-  // Nimbus is the MovieBox backend behind movieboxhd.net. The web BFF is
+  // Nimbus is the MovieBox backend behind moviebox26.com. The web BFF is
   // h5-api.aoneroom.com: /home mints a guest bearer, /subject/search finds the
   // subject by title, /subject/play returns signed MP4 streams and
   // /subject/download returns the captions.
@@ -781,7 +781,7 @@ export default {
       const ts = Math.floor(Date.now() / 1000);
       const clientToken = `${ts},${md5Hex(String(ts).split("").reverse().join(""))}`;
       const home = await fetch(
-        this.providerRelayUrl(`${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox01.com`),
+        this.providerRelayUrl(`${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox26.com`),
         {
           headers: { ...baseHeaders, "X-Client-Token": clientToken },
           signal: AbortSignal.timeout(20000),
@@ -1930,7 +1930,7 @@ export default {
       { name: "NetMirror", domain: "netmirror.ltd", kind: "api" },
       { name: "PrimeMirror", domain: "net11.cc", kind: "api" },
       { name: "Moonflix", domain: "player.moonflix.website", kind: "api" },
-      { name: "Nimbus", domain: "movieboxhd.net", kind: "api" },
+      { name: "Nimbus", domain: "moviebox26.com", kind: "api" },
       { name: "VixSrc", domain: "vixsrc.to", kind: "api" },
       { name: "VidLink", domain: "vidlink.pro", kind: "api" },
       { name: "2Embed", domain: "www.2embed.cc", kind: "native" },

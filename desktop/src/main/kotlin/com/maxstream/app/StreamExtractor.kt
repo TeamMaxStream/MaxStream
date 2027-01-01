@@ -86,7 +86,7 @@ class StreamExtractor(private val context: Context) {
         private const val NET_MIRROR_PROBE_BYTES = 256 * 1024
         private const val MAX_STREAM_API_HOST = "maxstream-api.maxstream123.workers.dev"
         /** Raw NetMirror renditions only answer behind Nimbus's Referer. */
-        private const val MOVIEBOX_REFERER = "https://moviebox01.com/"
+        private const val MOVIEBOX_REFERER = "https://moviebox26.com/"
         /** NetMirror mirror domains, tried in order when one is blocked. */
         private val NET_MIRROR_BASES = listOf(
             "https://netmirror.ltd",
@@ -94,7 +94,7 @@ class StreamExtractor(private val context: Context) {
             "https://netmirror.movie",
         )
         private const val NIMBUS_API = "https://h5-api.aoneroom.com"
-        private const val NIMBUS_SITE = "https://moviebox01.com"
+        private const val NIMBUS_SITE = "https://moviebox26.com"
         private val nimbusTokenLock = Any()
         @Volatile private var nimbusGuestToken = ""
         @Volatile private var nimbusGuestTokenExpiresAt = 0L
@@ -883,7 +883,7 @@ class StreamExtractor(private val context: Context) {
                     "X-Client-Token" to nimbusClientToken(),
                 )
                 val request = Request.Builder()
-                    .url("$NIMBUS_API/wefeed-h5api-bff/home?host=moviebox01.com")
+                    .url("$NIMBUS_API/wefeed-h5api-bff/home?host=moviebox26.com")
                     .header("User-Agent", userAgent)
                     .apply { headers.forEach { (k, v) -> header(k, v) } }
                     .build()

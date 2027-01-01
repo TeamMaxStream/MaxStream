@@ -1,7 +1,7 @@
 export const config = { runtime: "edge" };
 
 const NIMBUS_API = "https://h5-api.aoneroom.com";
-const NIMBUS_SITE = "https://moviebox01.com";
+const NIMBUS_SITE = "https://moviebox26.com";
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -195,7 +195,7 @@ async function handler(request: Request, env?: any): Promise<Response> {
       const ts = Math.floor(Date.now() / 1000);
       const clientToken = `${ts},${md5Hex(String(ts).split("").reverse().join(""))}`;
       const home = await fetch(
-        `${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox01.com`,
+        `${NIMBUS_API}/wefeed-h5api-bff/home?host=moviebox26.com`,
         {
           headers: { ...baseHeaders, "X-Client-Token": clientToken },
           signal: AbortSignal.timeout(15000),
