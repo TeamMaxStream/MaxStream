@@ -3420,7 +3420,9 @@ img {
     border-right: 0;
   }
   .app-shell.drawer-open .page {
-    padding-left: 0;
+    padding-left: 24px;
+    max-width: none;
+    margin: 0;
   }
   .app-shell.drawer-open .bottom-nav {
     display: none;
