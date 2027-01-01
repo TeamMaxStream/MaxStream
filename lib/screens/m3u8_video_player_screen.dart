@@ -383,7 +383,10 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
           }
         }
         initialSubtitle =
-            englishCcTrack ?? englishTrack ?? defaultTrack ?? subtitleTracks.firstOrNull;
+            englishCcTrack ??
+            englishTrack ??
+            defaultTrack ??
+            subtitleTracks.firstOrNull;
         var initialSubtitles = const <Subtitle>[];
         if (initialSubtitle != null) {
           try {
@@ -1021,14 +1024,15 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
   /// design: a missing caption file must not toast over the new server.
   Future<void> _autoSelectEnglishSubtitle(String group) async {
     _subtitleTracks = _unionSubtitleTracks();
-    final groupTracks =
-        _subtitleTracks.where((t) => t.group == group).toList();
+    final groupTracks = _subtitleTracks.where((t) => t.group == group).toList();
     final pool = groupTracks.isNotEmpty ? groupTracks : _subtitleTracks;
     if (pool.isEmpty) return;
     _SubtitleTrack? track;
     for (final t in pool) {
       final tokens = t.label.toLowerCase().split(RegExp(r'[^a-z0-9]+'));
-      final isEng = tokens.any((x) => x == 'english' || x == 'en' || x == 'eng');
+      final isEng = tokens.any(
+        (x) => x == 'english' || x == 'en' || x == 'eng',
+      );
       final isCc = tokens.any(
         (x) =>
             x == 'cc' ||
@@ -1051,10 +1055,7 @@ class _M3U8VideoPlayerScreenState extends State<M3U8VideoPlayerScreen> {
         }
       }
     }
-    track ??= pool.firstWhere(
-      (t) => t.isDefault,
-      orElse: () => pool.first,
-    );
+    track ??= pool.firstWhere((t) => t.isDefault, orElse: () => pool.first);
     final chosen = track;
     try {
       final cues = await _fetchSubtitles(
