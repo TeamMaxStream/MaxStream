@@ -3389,13 +3389,13 @@ img {
   box-shadow: 0 6px 18px rgba(108, 140, 255, 0.35);
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .topbar-desktop-only {
     display: inline-flex;
   }
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 767px) {
   .topbar-desktop-only {
     display: none;
   }
@@ -3409,7 +3409,7 @@ img {
   display: contents;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .app-shell.drawer-open .bottom-nav {
     display: none;
   }
@@ -3536,7 +3536,7 @@ img {
 }
 
 /* Hide drawer backdrop on desktop (persistent sidebar) */
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .drawer-backdrop {
     display: none;
   }
@@ -4018,7 +4018,7 @@ select {
 }
 
 /* Desktop: wider comfortable grid */
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .media-card {
     width: 178px;
   }
@@ -4100,7 +4100,7 @@ select {
   color: #fff;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .shortcut-bar {
     display: none;
   }
@@ -4109,7 +4109,7 @@ select {
   }
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 767px) {
   .topbar-searchbox span {
     display: none;
   }
@@ -4138,7 +4138,7 @@ select {
   display: contents;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .app-body {
     display: flex;
     align-items: flex-start;
@@ -4177,7 +4177,7 @@ select {
   }
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 767px) {
   .bottom-nav {
     display: flex;
   }

@@ -51,7 +51,7 @@ export default function Layout() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 1024 : false,
+    typeof window !== "undefined" ? window.innerWidth >= 768 : false,
   );
   const isPlayer = location.pathname.startsWith("/watch/");
 
@@ -60,7 +60,7 @@ export default function Layout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
       setDrawerOpen(false);
     }
   }, [location.pathname]);
