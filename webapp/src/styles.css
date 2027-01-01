@@ -3406,12 +3406,14 @@ img {
   .app-body {
     display: flex;
     align-items: flex-start;
+    gap: 0;
   }
   .app-drawer {
     position: static;
     transform: none;
     height: calc(100vh - 68px);
     flex-shrink: 0;
+    width: 280px;
   }
   .app-shell:not(.drawer-open) .app-drawer {
     width: 0;
@@ -3419,10 +3421,11 @@ img {
     overflow: hidden;
     border-right: 0;
   }
-  .app-shell.drawer-open .page {
-    padding-left: 24px;
+  .page {
+    flex: 1;
     max-width: none;
     margin: 0;
+    min-width: 0;
   }
   .app-shell.drawer-open .bottom-nav {
     display: none;
