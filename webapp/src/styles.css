@@ -3328,9 +3328,8 @@ img {
   bottom: 0;
   z-index: 80;
   width: min(300px, 84vw);
-  background: linear-gradient(180deg, rgba(22, 22, 28, 0.98), rgba(14, 14, 20, 0.98));
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.5);
+  background: var(--bg);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
   transform: translateX(-100%);
   transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   padding: 20px 16px;
