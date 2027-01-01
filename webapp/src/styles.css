@@ -3584,3 +3584,446 @@ img {
   font-size: 14px;
   font-weight: 600;
 }
+
+/* =====================================================================
+   MAXSTREAM REDESIGN — cinematic dark UI
+   ===================================================================== */
+
+/* Shell */
+.app-shell {
+  background: transparent;
+}
+
+.page {
+  padding-bottom: 110px;
+}
+
+/* Header */
+.topbar {
+  height: 66px;
+  background: rgba(11, 11, 16, 0.78);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: none;
+}
+
+.brand {
+  font-size: 21px;
+  letter-spacing: -0.2px;
+}
+
+.brand img {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(229, 9, 20, 0.35);
+}
+
+.topbar-menu,
+.topbar-search {
+  width: 42px;
+  height: 42px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.topbar-menu:hover,
+.topbar-search:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.topbar-account {
+  height: 42px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--primary), #ff4d5a);
+  border: 0;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(229, 9, 20, 0.3);
+}
+
+.topbar-account:hover {
+  background: linear-gradient(135deg, var(--primary-hover), #ff6672);
+  color: #fff;
+}
+
+.topbar-download {
+  height: 42px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+/* Bottom nav */
+.bottom-nav {
+  background: rgba(11, 11, 16, 0.9);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(22px);
+}
+
+.bottom-nav a {
+  color: var(--muted);
+}
+
+.bottom-nav a.active {
+  color: var(--primary-hover);
+}
+
+/* Drawer */
+.drawer-backdrop {
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+}
+
+.app-drawer {
+  width: min(310px, 86vw);
+  background: linear-gradient(180deg, #14141d, #0b0b10);
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 22px 16px;
+  border-radius: 0 22px 22px 0;
+}
+
+.app-drawer-header {
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.app-drawer-link {
+  padding: 13px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  color: #c8c8d8;
+}
+
+.app-drawer-link svg {
+  width: 20px;
+  height: 20px;
+}
+
+.app-drawer-link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.app-drawer-link.active {
+  background: linear-gradient(120deg, var(--primary), #ff4d5a);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(229, 9, 20, 0.35);
+}
+
+.app-drawer-app {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 11px 12px;
+}
+
+.app-drawer-app svg:last-child {
+  color: var(--primary-hover);
+}
+
+/* Buttons */
+.button {
+  border-radius: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+}
+
+.button.primary {
+  background: linear-gradient(120deg, var(--primary), #ff4d5a);
+  box-shadow: 0 10px 24px rgba(229, 9, 20, 0.3);
+}
+
+.button.primary:hover {
+  background: linear-gradient(120deg, var(--primary-hover), #ff6672);
+}
+
+.button.secondary {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.button.secondary:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.chip {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-weight: 600;
+}
+
+.chip.active,
+.chip:hover {
+  background: var(--primary);
+  border-color: transparent;
+  color: #fff;
+}
+
+/* Inputs */
+.input,
+input[type="search"],
+select {
+  border-radius: 12px;
+}
+
+.search-box {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.search-box:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-dim);
+}
+
+/* Hero */
+.hero {
+  border-radius: 0 0 28px 28px;
+  min-height: clamp(380px, 54vw, 620px);
+}
+
+.hero h1 {
+  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+
+.hero-actions {
+  gap: 12px;
+}
+
+.hero-dots button {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.hero-dots button.active {
+  background: var(--primary-hover);
+  width: 26px;
+}
+
+/* Section headings */
+.row-head h2,
+.list-heading h2,
+.library-section h2,
+.cast-section h2,
+.episodes-section h2 {
+  letter-spacing: -0.2px;
+  font-size: 20px;
+}
+
+.row-head h2::before,
+.list-heading h2::before,
+.library-section h2::before,
+.cast-section h2::before,
+.episodes-section h2::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 20px;
+  margin-right: 10px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--primary), #ff6672);
+  vertical-align: -3px;
+}
+
+/* Cards */
+.media-card {
+  width: 166px;
+}
+
+.media-card-poster {
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  transition: box-shadow 0.25s ease;
+}
+
+.media-card-poster::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, 0.72));
+  opacity: 0.75;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.media-card:hover .media-card-poster::after {
+  opacity: 1;
+}
+
+.media-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.media-card-year {
+  color: var(--muted);
+}
+
+.media-card-rating {
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 4px 8px;
+  z-index: 1;
+}
+
+.poster-grid {
+  gap: 26px 18px;
+}
+
+/* Rows */
+.row-scroller {
+  gap: 14px;
+  padding-bottom: 8px;
+}
+
+/* Page headings */
+.page-heading {
+  padding: 36px 0 22px;
+}
+
+.page-heading p {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Details */
+.details-hero {
+  border-radius: 0 0 28px 28px;
+}
+
+.details-poster {
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.details-body {
+  border-radius: 20px;
+}
+
+.details-tagline {
+  color: var(--primary-hover);
+}
+
+/* Provider cards */
+.provider-card {
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.provider-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(229, 9, 20, 0.5);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45);
+}
+
+/* Settings / status / about / history cards */
+.settings-section,
+.about-card,
+.about-release,
+.status-card,
+.library-section,
+.history-card,
+.episode-card,
+.continue-card {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+}
+
+.settings-section,
+.about-card,
+.about-release {
+  padding: 20px;
+}
+
+/* Modals */
+.modal-backdrop,
+.trailer-modal,
+.account-backdrop,
+.search-panel-backdrop {
+  background: rgba(4, 4, 8, 0.7);
+  backdrop-filter: blur(8px);
+}
+
+.modal-close,
+.account-close,
+.search-panel-close {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.search-panel {
+  border-radius: 20px;
+  background: linear-gradient(180deg, #17171f, #0e0e14);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.search-panel-card {
+  transition: transform 0.16s ease;
+}
+
+.search-panel-card:hover {
+  transform: translateY(-3px);
+}
+
+.search-panel-poster {
+  border-radius: 12px;
+}
+
+/* Continue watching */
+.continue-card {
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+/* Empty / notice */
+.empty-state {
+  color: var(--muted);
+  padding: 48px 16px;
+  text-align: center;
+}
+
+.notice {
+  border-radius: 12px;
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Desktop: wider comfortable grid */
+@media (min-width: 1024px) {
+  .media-card {
+    width: 178px;
+  }
+  .page {
+    padding-left: clamp(24px, 4vw, 56px);
+    padding-right: clamp(24px, 4vw, 56px);
+  }
+}
