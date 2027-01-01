@@ -127,6 +127,7 @@ export default function Layout() {
         </div>
       </header>
 
+      <div className="app-body">
       {drawerOpen && (
         <div
           className="drawer-backdrop"
@@ -240,6 +241,7 @@ export default function Layout() {
       <main className="page">
         <Outlet />
       </main>
+      </div>
 
       <nav className="bottom-nav" aria-label="Main navigation">
         {NAV_ITEMS.map((item) => {
