@@ -1920,7 +1920,7 @@ export default {
       { name: "NetMirror", domain: "netmirror.ltd" },
       { name: "PrimeMirror", domain: "net11.cc" },
       { name: "Moonflix", domain: "player.moonflix.website" },
-      { name: "Nimbus", domain: "movieboxhd.net" },
+      { name: "Nimbus", domain: "moviebox26.com" },
       { name: "VixSrc", domain: "vixsrc.to" },
       { name: "VidLink", domain: "vidlink.pro" },
     ];

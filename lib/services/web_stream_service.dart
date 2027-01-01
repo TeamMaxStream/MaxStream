@@ -22,8 +22,8 @@ class WebStreamService {
     {
       'name': 'Nimbus',
       'id': 'nimbus',
-      'movieUrl': 'https://movieboxhd.net/',
-      'tvUrl': 'https://movieboxhd.net/',
+      'movieUrl': 'https://moviebox26.com/',
+      'tvUrl': 'https://moviebox26.com/',
     },
     {
       'name': 'VixSrc',
