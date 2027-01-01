@@ -3369,7 +3369,7 @@ img {
   background: var(--primary);
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .topbar-menu {
     display: none;
   }
@@ -3378,7 +3378,7 @@ img {
   }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 1023px) {
   .topbar-desktop-only {
     display: none;
   }
